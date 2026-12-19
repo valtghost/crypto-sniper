@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "bybit-sniper": {
+      "command": "python",
+      "args": [".gemini/extensions/bybit-sniper/server.py"],
+      "timeout": 60000,
+      "trust": false
+    }
+  }
+}

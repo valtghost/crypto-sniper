@@ -1,0 +1,5 @@
+requests
+mplfinance
+pandas
+matplotlib
+six

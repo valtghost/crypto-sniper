@@ -1,0 +1,1 @@
+{"_help": "Eventos macro EXTRA opcionales (el calendario principal es automático vía ForexFactory). Cada evento: {\"time_utc\": ISO 8601 UTC, \"name\": ..., \"impact\": \"high\"}.", "events": []}

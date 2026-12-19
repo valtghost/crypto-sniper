@@ -1,0 +1,12 @@
+{
+  "name": "bybit-sniper",
+  "version": "1.0.0",
+  "description": "Datos de mercado públicos de Bybit v5 (velas, funding, open interest) y calculadora de riesgo. Solo lectura, sin API key.",
+  "mcpServers": {
+    "bybit-sniper": {
+      "command": "python",
+      "args": ["${extensionPath}${/}server.py"]
+    }
+  },
+  "contextFileName": "GEMINI.md"
+}

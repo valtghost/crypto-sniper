@@ -1,0 +1,16 @@
+# Secretos y estado local (nunca subir)
+.sniper_secret
+.claude/settings.local.json
+
+# Datos generados
+trade_journal.csv
+trade_journal*.csv
+.intel_cache.json
+.calibrating
+charts/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/

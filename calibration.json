@@ -1,0 +1,76 @@
+{
+  "date": "2026-12-09",
+  "n": 99,
+  "aggregate_percentiles": {
+    "p50": 0.1049,
+    "p75": 0.1883,
+    "p90": 0.4188,
+    "p95": 0.6035,
+    "p97": 0.7198,
+    "p99": 1.0374
+  },
+  "bybit_only_percentiles": {
+    "p50": 0.0214,
+    "p75": 0.0523,
+    "p90": 0.0982,
+    "p95": 0.1223,
+    "p97": 0.1425,
+    "p99": 0.2491
+  },
+  "warn_pct": 90,
+  "high_pct": 97,
+  "OI_MCAP_WARN": 0.419,
+  "OI_MCAP_HIGH": 0.72,
+  "top10": [
+    {
+      "symbol": "AKEUSDT",
+      "ratio": 1.533,
+      "mcap_usd": 12164392
+    },
+    {
+      "symbol": "EDENUSDT",
+      "ratio": 1.027,
+      "mcap_usd": 37788542
+    },
+    {
+      "symbol": "ACTUSDT",
+      "ratio": 0.915,
+      "mcap_usd": 11026549
+    },
+    {
+      "symbol": "PORTALUSDT",
+      "ratio": 0.707,
+      "mcap_usd": 15937828
+    },
+    {
+      "symbol": "INITUSDT",
+      "ratio": 0.652,
+      "mcap_usd": 29905084
+    },
+    {
+      "symbol": "RIVERUSDT",
+      "ratio": 0.598,
+      "mcap_usd": 25429986
+    },
+    {
+      "symbol": "PONSUSDT",
+      "ratio": 0.552,
+      "mcap_usd": 79336211
+    },
+    {
+      "symbol": "FARTCOINUSDT",
+      "ratio": 0.5,
+      "mcap_usd": 58123997
+    },
+    {
+      "symbol": "BIGTIMEUSDT",
+      "ratio": 0.481,
+      "mcap_usd": 13578605
+    },
+    {
+      "symbol": "AEROUSDT",
+      "ratio": 0.477,
+      "mcap_usd": 64451305
+    }
+  ]
+}
