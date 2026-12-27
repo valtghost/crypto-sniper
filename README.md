@@ -30,7 +30,10 @@ python web/server.py     # http://127.0.0.1:8765
 - Resumen «¿Qué falta esperar?» en lenguaje simple, con modo Simple/Técnico.
 - Gráfico 15m/4H con mira, zoom y capas activables (EMA, FVG, OTE, liquidez, entrada, SL, TP).
 - Puntaje, filtros G1-G10, Monte Carlo y ficha de tiro.
-- Bitácora manual con exportar/importar JSON y enlace de respaldo.
+- Bitácora manual con exportar/importar JSON y enlace de respaldo. Solo se pueden borrar (y deshacer) las señales canceladas, caducadas o
+  invalidadas con más de 24 h: los resultados reales y lo reciente cuentan para el enfriamiento y el límite de señales, y no se tocan.
+- Ajustes: tema claro u oscuro (neón o mate), cursor propio y sonidos sintetizados. Se guardan en el navegador.
+- Animaciones solo con `opacity`, `transform` y `translate`; con «reducir movimiento» se quitan, y en táctil no hay imán, lupa ni cursor propio.
 
 ### Publicarla (acceso desde el móvil)
 
@@ -79,6 +82,9 @@ El servidor MCP usa stdio y un navegador no puede conectarse a él; el servidor 
     chart_generator.py     gráficos 15m y 4H sincronizados
 .gemini/extensions/bybit-sniper/   servidor MCP para Gemini CLI
 web/                               interfaz web (servidor local, frontend y arranque del motor en el navegador)
+  look.js motion.js dialogs.js     tema, movimiento, ventanas y borrado
+  cursor.js sounds.js settings.js  cursor propio, sonidos y ajustes
+tests/                             pruebas sin dependencias
 proxy/                             Cloudflare Worker y ejecutor local
 tools/build_static.py              genera la web estática en dist/
 macro_events.json          eventos macro extra opcionales
@@ -98,6 +104,13 @@ python .claude/skills/crypto-sniper/scripts/sniper_engine.py --mock-valid
 
 # Recalibrar umbrales de OI/market cap
 python .claude/skills/crypto-sniper/scripts/calibrate_oi.py
+```
+
+Pruebas de la interfaz y de la regla de borrado (no tocan la bitácora real):
+
+```bash
+node --test tests/*.test.js
+python -m unittest discover -s tests
 ```
 
 La primera ejecución crea un archivo `.sniper_secret` local (ignorado por git) para firmar las señales.

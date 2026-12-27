@@ -3,7 +3,8 @@ const $ = (id) => document.getElementById(id);
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const num = (v) => (v == null || v === "" ? "–" : Number(v).toLocaleString("en-US", { maximumSignificantDigits: 6 }));
 const hhmmss = (s) => [s / 3600, (s % 3600) / 60, s % 60].map((x) => String(Math.floor(x)).padStart(2, "0")).join(":");
-const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const colours = new Map();   // colores ya leídos; se vacía al cambiar de tema (repaint)
+const css = (n) => colours.get(n) || colours.set(n, getComputedStyle(document.documentElement).getPropertyValue(n).trim()).get(n);
 const store = {
   get: (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
   set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* cuota llena: se omite la caché */ } },
@@ -328,11 +329,13 @@ async function readBackupLink() {
 }
 
 /* ---------- canvas ---------- */
-const u = () => parseFloat(getComputedStyle(document.documentElement).fontSize) / 16;   // escala de la interfaz: textos y márgenes del canvas
-function fit(cv) {
-  const dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
-  cv.width = w * dpr; cv.height = h * dpr;
-  const g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.font = `${11 * u()}px ui-monospace,Consolas,monospace`;
+let scale = 0;
+const u = () => (scale ||= parseFloat(getComputedStyle(document.documentElement).fontSize) / 16);   // escala de la interfaz: textos y márgenes del canvas
+function fit(cv, w = cv.clientWidth, h = cv.clientHeight) {
+  const dpr = window.devicePixelRatio || 1, W = Math.floor(w * dpr), H = Math.floor(h * dpr), g = cv.getContext("2d");
+  if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }   // del mismo tamaño: se borra sin reservar otra vez
+  else { g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, W, H); }
+  g.setTransform(dpr, 0, 0, dpr, 0, 0); g.font = `${11 * u()}px ui-monospace,Consolas,monospace`;
   return [g, w, h];
 }
 function line(g, x1, y1, x2, y2, color, dash = []) {
@@ -345,9 +348,24 @@ function ema(values, n) {
   return values.map((v, i) => (i < n - 1 ? null : i === n - 1 ? e : (e = v * k + e * (1 - k))));
 }
 
-const draw = () => paint();
+// El gráfico va en dos capas: velas y niveles se dibujan aparte solo cuando cambian (stale) y, al mover el ratón, se copian y se pinta la mira.
+// Todo pasa por draw(): como mucho un dibujo por fotograma.
+const base = document.createElement("canvas");
+let stale = true, frame = 0, size = null, aim = null;
+const schedule = () => { frame ||= requestAnimationFrame(paint); };
+const draw = () => { stale = true; schedule(); };
+new ResizeObserver(() => { size = null; draw(); }).observe($("chart"));
 function paint() {
-  const [g, W, H] = fit($("chart")), z = u();
+  cancelAnimationFrame(frame); frame = 0;
+  size ||= [$("chart").clientWidth, $("chart").clientHeight];
+  if (stale) { stale = false; aim = null; drawBase(); }
+  const [g] = fit($("chart"), ...size);
+  if (!aim) return;
+  g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(base, 0, 0); g.restore();
+  drawScope(g, aim);
+}
+function drawBase() {
+  const [g, W, H] = fit(base, ...size), z = u();
   const all = state.candles;
   if (!all.length) return;
   const count = Math.min(state.view.count, all.length);
@@ -403,17 +421,19 @@ function paint() {
     g.fillStyle = css("--bg"); g.fillText(num(levels[k]), pw + 6 * z, py + 4 * z);
     g.fillStyle = css(color); g.fillText(label, pw - (label.length * 7 + 40) * z, py - 4 * z);
   }
+  const stamp = (t) => new Date(t - 5 * 3600e3).toISOString().slice(5, 16).replace("T", " ");
+  for (let i = 0; i < count; i += Math.ceil(110 * z / step)) { g.fillStyle = css("--dim"); g.fillText(stamp(vis[i].ts), x(i) - 30 * z, H - 6 * z); }
+  aim = { pw, ph, step, count, vis, price, stamp, z, x: x(count - 1), y: y(levels.entry ?? vis[count - 1].close), col: css(r ? (r.validated ? "--up" : "--warn") : "--dim") };
+}
+function drawScope(g, { pw, ph, step, count, vis, price, stamp, z, col, ...rest }) {
   // Mira: sigue al cursor; en reposo se fija sobre la entrada (objetivo) o la última vela.
   const m = state.mouse && state.mouse.x < pw && state.mouse.y < ph ? state.mouse : null;
-  const cx = m ? m.x : x(count - 1), cy = m ? m.y : y(levels.entry ?? vis[count - 1].close);
-  const col = css(r ? (r.validated ? "--up" : "--warn") : "--dim");
+  const cx = m ? m.x : rest.x, cy = m ? m.y : rest.y;
   line(g, 0, cy, pw, cy, col + "55"); line(g, cx, 0, cx, ph, col + "55");
   g.strokeStyle = col; g.lineWidth = 1.2;
   for (const radius of [9, 26]) { g.beginPath(); g.arc(cx, cy, radius * z, 0, Math.PI * 2); g.stroke(); }
   for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) line(g, cx + dx * 20 * z, cy + dy * 20 * z, cx + dx * 40 * z, cy + dy * 40 * z, col);
   g.lineWidth = 1;
-  const stamp = (t) => new Date(t - 5 * 3600e3).toISOString().slice(5, 16).replace("T", " ");
-  for (let i = 0; i < count; i += Math.ceil(110 * z / step)) { g.fillStyle = css("--dim"); g.fillText(stamp(vis[i].ts), x(i) - 30 * z, H - 6 * z); }
   if (m) {
     const i = Math.max(0, Math.min(count - 1, Math.floor(m.x / step))), c = vis[i];
     $("readout").textContent = `${stamp(c.ts)} Lima  O ${num(c.open)}  H ${num(c.high)}  L ${num(c.low)}  C ${num(c.close)}  · mira ${num(price(m.y))}`;
@@ -487,7 +507,7 @@ function liftHist(at) {
     e.preventDefault(); liftHist(to);
   };
 }
-function repaint() { paint(); if (state.scan) renderMonteCarlo(state.scan); }   // cambió el tema o el tamaño
+function repaint() { colours.clear(); scale = 0; size = null; stale = true; paint(); if (state.scan) renderMonteCarlo(state.scan); }   // cambió el tema o el tamaño
 
 /* ---------- interacción ---------- */
 async function loadCandles() {
@@ -501,7 +521,7 @@ async function loadCandles() {
   if (symbol !== state.symbol || tf !== state.tf) return;   // llegó tarde: ya se eligió otra cosa
   const saved = store.get("sniper.candles");
   state.candles = candles || (saved && saved.symbol === symbol && saved.tf === tf ? saved.candles : []);
-  if (fadeTf) { fadeTf = false; crossfade([$("chart")], paint); } else draw();
+  if (fadeTf) { fadeTf = false; crossfade([$("chart")], () => { stale = true; paint(); }); } else draw();
 }
 document.querySelectorAll("[data-tf]").forEach((b) => (b.onclick = () => {
   fadeTf = state.tf !== b.dataset.tf;
@@ -520,7 +540,7 @@ let dragX = null, pinch = 0;
 const zoom = (f) => { state.view.count = Math.max(30, Math.min(200, Math.round(state.view.count * f))); draw(); };
 cv.onpointerdown = (e) => { pointers.set(e.pointerId, e.offsetX); dragX = e.offsetX; cv.setPointerCapture(e.pointerId); };
 cv.onpointerup = cv.onpointercancel = (e) => { pointers.delete(e.pointerId); dragX = null; pinch = 0; };
-cv.onpointerleave = () => { state.mouse = null; draw(); };
+cv.onpointerleave = () => { state.mouse = null; schedule(); };
 cv.onpointermove = (e) => {
   state.mouse = { x: e.offsetX, y: e.offsetY };
   if (pointers.has(e.pointerId)) pointers.set(e.pointerId, e.offsetX);
@@ -529,14 +549,15 @@ cv.onpointermove = (e) => {
     if (pinch && d) zoom(pinch / d);
     pinch = d;
   } else if (dragX != null) {
-    const moved = Math.trunc((e.offsetX - dragX) / ((cv.clientWidth - 74 * u()) / state.view.count));
-    if (moved) { state.view.offset += moved; dragX = e.offsetX; }
+    const moved = Math.trunc((e.offsetX - dragX) / (((size?.[0] || cv.clientWidth) - 74 * u()) / state.view.count));
+    if (moved) { state.view.offset += moved; dragX = e.offsetX; stale = true; }
   }
-  draw();
+  schedule();
 };
 cv.style.touchAction = "pan-y";
 cv.addEventListener("wheel", (e) => { e.preventDefault(); zoom(e.deltaY > 0 ? 1.12 : 0.89); }, { passive: false });
-window.addEventListener("resize", repaint);
+let resized = 0;
+window.addEventListener("resize", () => { resized ||= requestAnimationFrame(() => { resized = 0; repaint(); }); });
 
 function setMode(simple, fade = false) {
   if (fade) return simple === document.body.classList.contains("simple") ? undefined : crossfade([$("scoreRows"), $("gates"), $("context")], () => setMode(simple));
@@ -587,7 +608,7 @@ async function start() {
   tick();
   source = await chooseSource();
   $("sourceName").textContent = source ? source.label : "sin conexión";
-  if (!source) { showCached(state.symbol); const r = store.get("sniper.radar"); if (r) { state.radar = r.radar; renderRadar(); } paint(); return ready(); }
+  if (!source) { showCached(state.symbol); const r = store.get("sniper.radar"); if (r) { state.radar = r.radar; renderRadar(); } draw(); return ready(); }
   if (source.name === "proxy") $("journalMsg").textContent = "Cargando el motor (la primera vez tarda unos segundos)…";
   loadCandles();
   if (source.name === "proxy") ready();   // el motor tarda: la página ya se puede usar mientras carga
