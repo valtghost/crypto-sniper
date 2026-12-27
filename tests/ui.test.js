@@ -12,7 +12,7 @@ function rig({ on = true, volume = 40, hidden = false } = {}) {
 const kinds = (r) => r.played.map(([k]) => k);
 
 test("orden de importancia de los sonidos", () => {
-  assert.deepEqual(Object.keys(RANK).sort((a, b) => RANK[a] - RANK[b]), ["tick", "tap", "check", "nav", "confirm", "alert"]);
+  assert.deepEqual(Object.keys(RANK).sort((a, b) => RANK[a] - RANK[b]), ["tick", "tap", "check", "nav", "blip", "lock", "confirm", "alert"]);
 });
 test("un gesto, un sonido: gana el más importante en cualquier orden", () => {
   for (const order of [["tap", "alert", "check"], ["alert", "tap"], ["tick", "alert"]]) {

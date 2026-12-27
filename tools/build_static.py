@@ -9,7 +9,8 @@ import shutil
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 WEB, SCRIPTS, DIST = ROOT / "web", ROOT / ".claude" / "skills" / "crypto-sniper" / "scripts", ROOT / "dist"
-PAGES = ("index.html", "style.css", "app.js", "source.js", "humanize.js", "look.js", "motion.js", "dialogs.js", "cursor.js", "sounds.js", "settings.js", "config.js", "engine-worker.js")
+PAGES = ("index.html", "style.css", "app.js", "source.js", "humanize.js", "look.js", "motion.js", "dialogs.js", "cursor.js", "sounds.js", "settings.js",
+         "layout.js", "hud.js", "practice.js", "discipline.js", "eggs.js", "scenarios.json", "config.js", "engine-worker.js")
 ENGINE = ("config", "scanner_bybit", "market_intel", "risk_calculator", "simulate_trade", "sniper_engine", "trade_journal", "chart_generator")
 
 ap = argparse.ArgumentParser()

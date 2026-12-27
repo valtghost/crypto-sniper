@@ -8,18 +8,17 @@
   <script src="look.js"></script>
   <link rel="stylesheet" href="style.css">
 </head>
-<body class="simple">
+<body class="simple" data-tab="aim">
   <div id="splash" aria-hidden="true"><div class="sight">
     <svg viewBox="-50 -50 100 100"><circle r="46" stroke-dasharray="58.3 14" stroke-dashoffset="65.3"/><path d="M0-46v-4M0 46v4M-46 0h-4M46 0h4"/></svg>
     <svg viewBox="-50 -50 100 100"><circle r="26"/><path d="M0-34v28M0 34V6M-34 0h28M34 0H6"/><circle r="1.5"/></svg>
   </div></div>
   <header>
-    <div class="brand"><span class="logo"></span>CRYPTO SNIPER <small>simulación</small></div>
-    <div class="clock">
-      <b id="clock">--:--:--</b> <span>LIMA</span>
-      <span id="g7" class="pill">G7 …</span>
-      <span id="g7next" class="dim"></span>
-    </div>
+    <div class="brand"><span class="logo"></span>CRYPTO SNIPER <small>simulación</small><span id="badge" class="pill" hidden>N64-HUD</span></div>
+    <nav class="tabs" aria-label="Secciones"><div class="seg" id="tabs" data-sound="nav" data-magnet="group">
+      <button data-go="aim" class="on" aria-pressed="true"><span data-mag>Mira</span></button><button data-go="analysis" aria-pressed="false"><span data-mag>Análisis y Monte Carlo</span></button><button data-go="journal" aria-pressed="false"><span data-mag>Bitácora</span></button>
+    </div></nav>
+    <div class="clock"><b id="clock">--:--:--</b> <span>LIMA</span> <span id="g7" class="pill">G7 …</span></div>
     <div class="corner">
     <button id="settings" class="icon" type="button" aria-label="Ajustes" title="Ajustes" data-magnet><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 4.5h7M12.5 4.5h2M1.5 11.5h2M7.5 11.5h7"/><circle cx="10.5" cy="4.5" r="2"/><circle cx="5.5" cy="11.5" r="2"/></svg></button>
     <div class="seg" id="mode" data-sound="nav" data-magnet="group" role="group" aria-label="Nivel de detalle">
@@ -31,78 +30,117 @@
   <main>
     <div id="offline" class="banner warn" hidden></div>
     <div id="alert" class="banner" hidden></div>
+    <div id="nearBanner" class="banner near" role="status" hidden><span></span><button type="button" data-magnet><span>Entendido</span></button></div>
 
-    <section class="panel">
-      <div class="toolbar">
-        <h3>Radar de volatilidad</h3>
-        <div class="xsearch" id="xsearch">
-          <input id="search" list="universe" placeholder="Buscar par…" aria-label="Buscar par" autocomplete="off" inert>
-          <button id="lens" type="button" aria-label="Abrir el buscador" aria-expanded="false" aria-controls="search"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg></button>
+    <!-- Tres zonas: radar · centro (pestañas) · ficha. En pantallas estrechas se apilan en ese orden y el HUD queda fijo abajo. -->
+    <div class="terminal">
+      <aside class="side" aria-label="Radar">
+        <section class="panel">
+          <div class="toolbar">
+            <h3>Radar de volatilidad</h3>
+            <div class="xsearch" id="xsearch">
+              <input id="search" list="universe" placeholder="Buscar par…" aria-label="Buscar par" autocomplete="off" inert>
+              <button id="lens" type="button" aria-label="Abrir el buscador" aria-expanded="false" aria-controls="search"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg></button>
+            </div>
+            <datalist id="universe"></datalist>
+            <button id="auto" data-magnet><span>Auto: más volátil libre</span></button>
+          </div>
+          <div id="radar" class="radar"><span class="dim">Cargando radar…</span></div>
+          <button id="radarMore" aria-expanded="false" data-magnet><span>Ver más pares</span></button>
+        </section>
+      </aside>
+
+      <div class="center">
+        <section class="panel summary" id="summary">
+          <div class="controls">
+            <div id="state" class="state idle"><i></i><span id="stateText">HOLD — EN ESPERA</span><small id="cart"></small></div>
+            <label>Presupuesto <input id="budget" type="number" min="1" step="10" value="200"> USDT</label>
+            <button id="scan" class="primary" data-magnet><span>Escanear</span></button>
+          </div>
+          <p id="headline" class="headline">Pulsa escanear o elige una moneda del radar.</p>
+          <ul id="waiting"></ul>
+          <p id="next" class="dim"></p>
+          <div class="patience">
+            <div id="patienceBar" class="bar" role="meter" aria-label="Medidor de paciencia" aria-valuemin="0" aria-valuemax="100"><i></i></div>
+            <span id="patienceText" class="dim"></span>
+          </div>
+        </section>
+
+        <div class="tab" id="tab-aim">
+          <section class="panel scope">
+            <div class="toolbar">
+              <strong id="symbol">BTCUSDT</strong>
+              <span class="seg" id="tf" data-sound="nav" data-magnet="group" role="group" aria-label="Temporalidad"><button data-tf="15" class="on" aria-pressed="true"><span data-mag>15m</span></button><button data-tf="240" aria-pressed="false"><span data-mag>4H</span></button></span>
+              <span class="toggles" id="toggles"></span>
+            </div>
+            <canvas id="chart" aria-label="Gráfico de velas"></canvas>
+            <div id="readout" class="readout dim">Rueda o pellizco: zoom · arrastrar: desplazar</div>
+          </section>
+          <section class="panel tools">
+            <button id="practice" data-magnet><span>Práctica</span></button>
+            <button id="share" data-magnet><span>Tarjeta de disciplina</span></button>
+            <label class="switch"><input type="checkbox" role="switch" id="near"><i></i><span>Avisar en zona OTE/FVG</span></label>
+            <label class="switch"><input type="checkbox" role="switch" id="nearPush"><i></i><span>Notificación</span></label>
+            <span id="nearNow" class="dim" role="status"></span>
+          </section>
         </div>
-        <datalist id="universe"></datalist>
-        <button id="auto" data-magnet><span>Auto: más volátil libre</span></button>
-      </div>
-      <div id="radar" class="radar"><span class="dim">Cargando radar…</span></div>
-    </section>
 
-    <section class="panel summary" id="summary">
-      <div class="controls">
-        <div id="state" class="state idle"><i></i><span id="stateText">HOLD — EN ESPERA</span></div>
-        <label>Presupuesto <input id="budget" type="number" min="1" step="10" value="200"> USDT</label>
-        <button id="scan" class="primary" data-magnet><span>Listo para operar / Escanear</span></button>
-      </div>
-      <p id="headline" class="headline">Pulsa escanear o elige una moneda del radar.</p>
-      <ul id="waiting"></ul>
-      <p id="next" class="dim"></p>
-    </section>
-
-    <section class="panel scope">
-      <div class="toolbar">
-        <strong id="symbol">BTCUSDT</strong>
-        <span class="seg" id="tf" data-sound="nav" data-magnet="group" role="group" aria-label="Temporalidad"><button data-tf="15" class="on" aria-pressed="true"><span data-mag>15m</span></button><button data-tf="240" aria-pressed="false"><span data-mag>4H</span></button></span>
-        <span class="toggles" id="toggles"></span>
-      </div>
-      <canvas id="chart" aria-label="Gráfico de velas"></canvas>
-      <div id="readout" class="readout dim">Rueda o pellizco: zoom · arrastrar: desplazar</div>
-    </section>
-
-    <div id="report" hidden>
-      <h2>Detalle del análisis</h2>
-      <section class="grid">
-        <div class="panel score">
-          <div id="scoreNum">–</div><div class="dim">puntaje / 100 (mínimo 80)</div>
-          <div id="scoreBar" class="bar" role="meter" aria-label="Puntaje" aria-valuemin="0" aria-valuemax="100"><i></i></div><div id="verdict"></div><table id="scoreRows"></table>
-        </div>
-        <div class="panel"><h3>Filtros G1–G10</h3><div id="gates"></div></div>
-      </section>
-      <section class="panel"><h3>Contexto técnico y macro</h3><div id="context" class="context"></div></section>
-      <section class="panel">
-        <h3>Monte Carlo — 10.000 simulaciones</h3>
-        <div id="mcEmpty"></div>
-        <div id="mcBody">
-          <div id="mcStats" class="stats"></div>
-          <div class="grid">
-            <figure><canvas id="curve"></canvas><figcaption>Probabilidad acumulada de tocar TP (verde) o SL (rojo), por vela de 15m</figcaption></figure>
-            <figure><canvas id="hist" tabindex="0" role="img" aria-label="Distribución de resultados. Flechas izquierda y derecha para recorrer las barras." aria-describedby="histNow"></canvas><figcaption>Distribución de resultados finales, en R (1 R = lo que arriesgas) <b id="histNow" role="status"></b></figcaption></figure>
+        <div class="tab" id="tab-analysis" hidden>
+          <section id="reportEmpty" class="panel dim">Aquí aparece el detalle cuando escaneas un par: puntaje, filtros, contexto y Monte Carlo.</section>
+          <div id="report" class="bento" hidden>
+            <section class="panel score">
+              <h3>Puntaje</h3>
+              <div id="scoreNum">–</div><div class="dim">puntaje / 100 (mínimo 80)</div>
+              <div id="scoreBar" class="bar min80" role="meter" aria-label="Puntaje" aria-valuemin="0" aria-valuemax="100"><i></i></div><div id="verdict"></div><table id="scoreRows"></table>
+            </section>
+            <section class="panel wide"><h3>Filtros G1–G10</h3><div id="gates"></div></section>
+            <section class="panel full"><h3>Contexto técnico y macro</h3><div id="context" class="context"></div></section>
+            <section class="panel wide">
+              <h3>Monte Carlo — 10.000 simulaciones</h3>
+              <div id="mcEmpty"></div>
+              <div id="mcBody">
+                <div id="mcStats" class="stats"></div>
+                <div class="grid">
+                  <figure><canvas id="curve"></canvas><figcaption>Probabilidad acumulada de tocar TP (verde) o SL (rojo), por vela de 15m</figcaption></figure>
+                  <figure><canvas id="hist" tabindex="0" role="img" aria-label="Distribución de resultados. Flechas izquierda y derecha para recorrer las barras." aria-describedby="histNow"></canvas><figcaption>Distribución de resultados finales, en R (1 R = lo que arriesgas) <b id="histNow" role="status"></b></figcaption></figure>
+                </div>
+              </div>
+            </section>
+            <section class="panel whatif">
+              <h3>¿Qué pasaría si…?</h3>
+              <p class="dim">Hipotético: no cambia el puntaje, los filtros ni la ficha.</p>
+              <label>Presupuesto <input id="wiBudget" type="number" min="1" step="10"> USDT</label>
+              <label>Entrada en el retroceso <output id="wiLevelNow"></output><input id="wiLevel" type="range" min="0.3" max="0.95" step="0.01" value="0.62"></label>
+              <div id="wiOut" role="status"></div>
+            </section>
           </div>
         </div>
-      </section>
 
-      <h2>Ficha de tiro</h2>
-      <section id="ticket" class="panel ticket"></section>
-    </div>
-
-    <section class="panel">
-      <h3>Bitácora <small id="counter" class="dim"></small></h3>
-      <div id="stats" class="dim"></div>
-      <div id="journal" class="journal"></div>
-      <div class="toolbar">
-        <button id="export" data-magnet><span>Exportar JSON</span></button>
-        <button id="import" data-magnet><span>Importar JSON</span></button><input id="file" type="file" accept="application/json,.json" hidden>
-        <button id="backup" data-magnet><span>Copiar enlace de respaldo</span></button>
-        <span id="journalMsg" class="dim" role="status"></span>
+        <div class="tab" id="tab-journal" hidden>
+          <section class="panel">
+            <h3>Bitácora <small id="counter" class="dim"></small></h3>
+            <div id="stats" class="dim"></div>
+            <div id="journal" class="journal"></div>
+            <div class="toolbar">
+              <button id="export" data-magnet><span>Exportar JSON</span></button>
+              <button id="import" data-magnet><span>Importar JSON</span></button><input id="file" type="file" accept="application/json,.json" hidden>
+              <button id="backup" data-magnet><span>Copiar enlace de respaldo</span></button>
+              <span id="journalMsg" class="dim" role="status"></span>
+            </div>
+          </section>
+          <section class="panel">
+            <div class="toolbar"><h3>Historial de escaneos</h3><button id="historyClear" data-magnet><span>Vaciar historial</span></button></div>
+            <p class="dim">Registro ligero de este navegador: no es la bitácora, no cuenta como señal y no se exporta.</p>
+            <div id="history"></div>
+          </section>
+        </div>
       </div>
-    </section>
+
+      <aside class="side dock" aria-label="Ficha de tiro">
+        <div id="hud" class="hud"></div>
+        <section id="ticket" class="panel ticket ref"></section>
+      </aside>
+    </div>
 
     <details class="panel">
       <summary>Fuente de datos: <span id="sourceName">detectando…</span></summary>
@@ -119,6 +157,11 @@
   <script src="dialogs.js"></script>
   <script src="cursor.js"></script>
   <script src="sounds.js"></script>
+  <script src="layout.js"></script>
+  <script src="hud.js"></script>
+  <script src="discipline.js"></script>
+  <script src="practice.js"></script>
+  <script src="eggs.js"></script>
   <script src="app.js"></script>
   <script src="settings.js"></script>
 </body>

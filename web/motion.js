@@ -201,7 +201,7 @@ const magnet = (() => {
   new MutationObserver((list) => { if (list.some((m) => m.type === "attributes" || [...m.addedNodes, ...m.removedNodes].some(isEl))) invalidate(); })
     .observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "disabled", "hidden", "open"] });
   const ro = new ResizeObserver(invalidate);
-  document.querySelectorAll("header, header > *, main > *, .toolbar > *").forEach((el) => ro.observe(el));
+  document.querySelectorAll("header, header > *, main > *, .side > *, .center > *, .tab > *, .toolbar > *").forEach((el) => ro.observe(el));
   return { pause(yes) { paused = yes; if (yes) releaseAll(true); else invalidate(); } };
 })();
 
@@ -230,7 +230,7 @@ let ready = () => {
   ready = () => {};
   const box = document.getElementById("splash");
   if (!box) return;
-  enter(document.querySelectorAll("main > section, main > details"));
+  enter(document.querySelectorAll("main section, main > details"));
   if (calm() || document.hidden) return box.remove();
   box.lastElementChild.animate([{ opacity: 0, transform: "scale(1.8)" }], { ...MOVE, fill: "forwards" });
   box.animate({ opacity: [1, 0] }, { ...MOVE, fill: "forwards" }).finished.finally(() => box.remove());

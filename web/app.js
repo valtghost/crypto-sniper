@@ -30,18 +30,15 @@ function setState(cls, text) { $("state").className = "state " + cls; $("stateTe
 
 /* ---------- reloj y protecciones ---------- */
 const lima = () => new Date(Date.now() - 5 * 3600e3);
-function sessionLocal() {   // respaldo del reloj G7 cuando no hay motor: misma ventana que config.py
-  const d = lima(), m = d.getUTCHours() * 60 + d.getUTCMinutes(), weekday = d.getUTCDay() >= 1 && d.getUTCDay() <= 5;
-  return weekday && ((m >= 450 && m < 690) || (m >= 1140 && m < 1320));
-}
+const sessionLocal = () => windowAt(Date.now()).open;   // solo para el reloj: G7 lo decide el motor
 function tick() {
   const put = (el, text) => { if (el.textContent !== text) el.textContent = text; };   // solo lo que cambia
   put($("clock"), lima().toISOString().slice(11, 19));
-  const session = state.status?.session, open = sessionLocal();
+  const open = sessionLocal();
   put($("g7"), open ? "G7 VENTANA ACTIVA" : "G7 EN ESPERA");
   const g7 = "pill " + (open ? "ok" : "wait");
   if ($("g7").className !== g7) $("g7").className = g7;
-  put($("g7next"), !open && session?.next_window ? "próxima: " + session.next_window.text.split(" (en")[0] : "");
+  renderPatience();
   const left = Math.ceil((state.blockUntil - Date.now()) / 1000);
   if (left > 0) alertMsg(`PROTECCIÓN ACTIVA — ${state.blockReason} Desbloqueo en ${hhmmss(left)}`);
   else if (state.blockUntil) { state.blockUntil = 0; alertMsg(""); refreshStatus(); }
@@ -80,7 +77,7 @@ async function loadRadar() {
     if (saved) state.radar = saved.radar;
     offlineSince(saved?.ts);
   }
-  renderRadar();
+  renderRadar(); checkNear();
 }
 function renderRadar() {
   if (!state.radar) { $("radar").innerHTML = "<span class='dim'>Radar sin datos.</span>"; return; }
@@ -89,15 +86,15 @@ function renderRadar() {
   if (picked && !list.some((p) => p.symbol === picked.symbol)) list.unshift(picked);
   renderList($("radar"), list.map((p) => ({ key: p.symbol, html: `<button class="coin ${p.symbol === state.symbol ? "on" : ""}" aria-pressed="${p.symbol === state.symbol}" data-magnet data-symbol="${esc(p.symbol)}">
     <b>${esc(p.symbol.replace("USDT", ""))} <small class="${p.change24h_pct >= 0 ? "up" : "down"}">${p.change24h_pct > 0 ? "+" : ""}${p.change24h_pct}%</small></b>
-    <span>rango 24h ${p.range24h_pct}%</span>
-    <span class="${p.funding_alert ? "flag" : ""}">funding ${p.fundingRate_pct}%${p.funding_alert ? " ⚠" : ""} · OI ${(p.openInterestValue / 1e6).toFixed(1)} M</span>
-    <span>${p.in_journal ? "● En bitácora" : "○ Listo"}</span></button>` })));
+    <span>${p.in_journal ? "● En bitácora" : "○ Listo"} · rango ${p.range24h_pct}%</span>
+    <span class="more ${p.funding_alert ? "flag" : ""}">funding ${p.fundingRate_pct}%${p.funding_alert ? " ⚠" : ""} · OI ${(p.openInterestValue / 1e6).toFixed(1)} M</span></button>` })));
   const options = state.radar.universe.map((p) => `<option value="${esc(p.symbol)}">`).join("");
   if (renderRadar.options !== options) $("universe").innerHTML = renderRadar.options = options;
 }
 function select(symbol) {
   state.symbol = symbol; state.picked = true; state.view.offset = 0; state.scan = null;
   $("symbol").textContent = symbol;
+  if (document.body.dataset.tab === "journal") setTab("aim");
   renderRadar(); loadCandles();
   const saved = store.get("sniper.cache", {})[symbol];
   if (saved && Date.now() - saved.ts < 180000 && saved.result.budget_usdt === budget()) return show(saved.result);
@@ -105,7 +102,8 @@ function select(symbol) {
   scan(symbol);
 }
 function clearReport(message) {
-  state.scan = null; $("report").hidden = true;
+  state.scan = null; $("report").hidden = true; $("reportEmpty").hidden = false;
+  renderTicket(null); renderPatience(); checkNear();
   $("headline").textContent = message; $("waiting").innerHTML = ""; $("next").textContent = "";
 }
 
@@ -117,8 +115,9 @@ function show(r) {
   setState(r.validated ? "locked" : "reference", r.validated ? "VALIDADO — LISTO PARA DISPARAR" : "SOLO REFERENCIA");
   const isNew = shown !== r;
   shown = r;
-  renderReport(r); renderRadar(); draw();
+  renderReport(r); renderRadar(); draw(); renderPatience(); checkNear();
   if (!isNew) return;
+  resetWhatIf(r);
   enter([$("headline"), ...$("waiting").children, $("next")]);
   enter($("report").children);
   for (const id of ["gates", "context"]) enter($(id).children);
@@ -128,13 +127,14 @@ async function scan(symbol = null) {
   if (!source) return showCached(symbol || state.symbol);
   if (state.scanning) { state.wanted = symbol; return; }   // se analiza al terminar el escaneo en curso
   state.scanning = true; $("scan").disabled = true;
-  setState("scanning", "HOLD / ESCANEANDO…");
+  setState("scanning", "HOLD / ESCANEANDO…"); eggScan(true);
   if (!state.scan) $("headline").textContent = "Analizando… puede tardar hasta un minuto.";
   try {
     const r = await source.scan(budget(), symbol);
     if (r.blocked) { setState("blocked", "BLOQUEADO"); clearReport(r.message); }
     else {
-      r.live = true;
+      r.live = true; r.at = Date.now();
+      logScan(r);
       const cache = store.get("sniper.cache", {});
       cache[r.symbol] = { ts: Date.now(), result: r };
       store.set("sniper.cache", Object.fromEntries(Object.entries(cache).sort((a, b) => b[1].ts - a[1].ts).slice(0, 5)));
@@ -145,7 +145,7 @@ async function scan(symbol = null) {
     fail(e.message);
     showCached(symbol || state.symbol);
   } finally {
-    state.scanning = false; $("scan").disabled = false;
+    state.scanning = false; $("scan").disabled = false; eggScan(false);
     if (state.wanted !== undefined) { const next = state.wanted; state.wanted = undefined; scan(next); }
     else refreshStatus();
   }
@@ -161,9 +161,11 @@ function showCached(symbol) {
 /* ---------- informe ---------- */
 function renderReport(r) {
   const a = r.analysis, i = r.intel, lp = a.leverage_pump, sum = summarize(r);
-  $("report").hidden = false;
+  $("report").hidden = false; $("reportEmpty").hidden = true;
   $("headline").textContent = sum.headline;
-  $("waiting").innerHTML = sum.items.map((x) => `<li>${esc(x)}</li>`).join("");
+  const TOP = 4, rest = sum.items.length - TOP;
+  $("waiting").innerHTML = sum.items.slice(0, TOP).map((x) => `<li><b>${esc(x.tag)}</b> ${esc(x.text)}</li>`).join("") +
+    (rest > 0 ? `<li><button data-go="analysis" data-sound="nav">y ${rest} más en el análisis</button></li>` : "");
   $("next").textContent = "Siguiente hito: " + sum.next;
   $("scoreNum").textContent = r.score;
   $("scoreNum").className = r.score >= 80 ? "up" : "down";
@@ -175,7 +177,7 @@ function renderReport(r) {
   const tech = !document.body.classList.contains("simple");
   $("gates").innerHTML = r.gates.map((g) => {
     const level = gateLevel(g, r), [title, what] = GATES[g.id] || [g.name, ""];
-    return `<div class="gate"><div class="top"><span class="lvl ${level}">${level}</span><span><b>${g.id}</b> <span class="plain">${esc(title)}</span><span class="tech">${esc(g.name)}</span></span></div>
+    return `<div class="gate"><div class="top"><span class="lvl ${level}"><i></i>${level}</span><span><b>${g.id}</b> <span class="plain">${esc(title)}</span><span class="tech">${esc(g.name)}</span></span></div>
       <p class="plain dim">${esc(level === "FALTA" ? waitFor(g, r) : what)}</p><details ${tech ? "open" : ""}><summary>Ver detalle técnico</summary>${esc(g.detail)}</details></div>`;
   }).join("");
 
@@ -194,34 +196,6 @@ function renderReport(r) {
 
   renderMonteCarlo(r);
   renderTicket(r);
-}
-
-function renderTicket(r) {
-  const box = $("ticket"), p = r.plan, k = r.risk;
-  box.className = "panel ticket " + (r.validated ? "valid" : "ref");
-  const stamp = `<div class="stamp ${r.validated ? "up" : ""}">${r.validated ? "<i>◎</i> OBJETIVO VALIDADO" : "SOLO REFERENCIA — NO EJECUTAR"}${r.stale ? " · DATOS EN CACHÉ" : ""}</div>`;
-  if (!planOk(r)) {
-    box.innerHTML = stamp + `<p>Sin plan para ${esc(r.symbol)}: ${esc(p.reason || (k && k.rejection_reason) || "no hay confluencia")}.</p><button id="register" data-magnet disabled><span></span></button>`;
-    return tick();
-  }
-  const cell = (t, v, cls = "") => `<div><span class="dim">${t}</span><b class="${cls}">${v}</b></div>`;
-  box.innerHTML = stamp + `<div class="cells">` +
-    cell("Par · dirección", `${esc(r.symbol)} ${k.direction}`, k.direction) +
-    cell("Entrada (limit)", num(p.entry)) + cell("Stop Loss", num(k.sl_used), "down") + cell("Take Profit", num(p.tp), "up") +
-    cell("Posición", `${num(k.position_size_usdt)} USDT`) + cell("Cantidad", `${num(k.position_size_usdt / p.entry)} ${esc(r.symbol.replace("USDT", ""))}`) +
-    cell("Margen", `${num(k.margin_used_usdt)} USDT`) + cell("Apalancamiento", esc(k.recommended_leverage)) +
-    cell("Ganancia potencial", `+${k.potential_profit_usdt} USDT`, "up") + cell("Pérdida potencial", `-${k.max_loss_usdt} USDT`, "down") +
-    cell("Ganancia/riesgo", esc(k.risk_reward_ratio)) + cell("Temporalidad", `15m · contexto 4H`) +
-    `</div><p class="dim">Vigencia de la orden: ${k.expiry_candles_15m} velas de 15m. Cifras sin comisiones ni funding.</p>` +
-    `<button id="register" class="primary" data-magnet data-sound="result"><span></span></button> ` +
-    (r.scan_hash ? `<code>firma ${esc(r.scan_hash)} · ts ${r.scan_timestamp}</code>` : `<code>sin firma: el motor solo firma planes validados</code>`);
-  stage.watch(box.querySelector(".stamp i"));
-  $("register").onclick = async () => {
-    try { await source.register(r.scan_id); state.registered.add(r.scan_id); sound("confirm", 8000); }
-    catch (e) { fail(e.message); }
-    refreshStatus(); loadRadar();
-  };
-  tick();
 }
 
 /* ---------- bitácora, respaldo y sincronización ---------- */
@@ -358,6 +332,7 @@ new ResizeObserver(() => { size = null; draw(); }).observe($("chart"));
 function paint() {
   cancelAnimationFrame(frame); frame = 0;
   size ||= [$("chart").clientWidth, $("chart").clientHeight];
+  if (!size[0] || !size[1]) return;   // en otra pestaña: se dibuja al volver
   if (stale) { stale = false; aim = null; drawBase(); }
   const [g] = fit($("chart"), ...size);
   if (!aim) return;
@@ -372,8 +347,7 @@ function drawBase() {
   state.view.offset = Math.max(0, Math.min(state.view.offset, all.length - count));
   const start = all.length - count - state.view.offset, vis = all.slice(start, start + count);
   const r = state.scan && state.scan.symbol === state.symbol ? state.scan : null;
-  const a = r && r.analysis, plan = r && r.plan.available ? r.plan : null;
-  const levels = plan ? { entry: plan.entry, sl: (r.risk && r.risk.sl_used) || plan.sl, tp: plan.tp } : {};
+  const a = r && r.analysis, shot = levelsOf(r), levels = shot.entry == null ? {} : { entry: shot.entry, sl: shot.sl, tp: shot.tp };   // los mismos del HUD
 
   let lo = Math.min(...vis.map((c) => c.low)), hi = Math.max(...vis.map((c) => c.high));
   for (const k in levels) if (state.on[k]) { lo = Math.min(lo, levels[k]); hi = Math.max(hi, levels[k]); }
@@ -413,7 +387,7 @@ function drawBase() {
     g.stroke();
   }
   g.restore();
-  for (const [k, label, color] of [["entry", "ENTRADA", "--text"], ["sl", "SL", "--down"], ["tp", "TP", "--up"]]) {
+  for (const [k, label, color] of [["entry", "ENTRADA", "--text"], ["sl", "SL", "--down"], ["tp", "TP", "--up"]].map(([k, t, c]) => [k, shot.kind === "theory" ? t + " REF" : t, c])) {
     if (!(k in levels) || !state.on[k]) continue;
     const py = y(levels[k]);
     line(g, 0, py, pw, py, css(color), r.validated ? [] : [8, 5]);
@@ -458,6 +432,7 @@ function renderMonteCarlo(r) {
   $("mcStats").innerHTML = st("esperanza matemática", `${s.expected_R_monte_carlo} R`, s.expected_R_monte_carlo > 0 ? "up" : "down") +
     st("probabilidad TP", mc.prob_tp_pct + "%", "up") + st("probabilidad SL", mc.prob_sl_pct + "%", "down") +
     st("ninguno", mc.prob_neither_pct + "%") + st("TP de equilibrio", s.breakeven_prob_tp_pct + "%");
+  if (!$("curve").offsetParent) return;   // en otra pestaña: lo repite setTab
   const [g, W, H] = fit($("curve")), z = u();
   const top = Math.max(1, ...s.curve.map((p) => Math.max(p.tp_pct, p.sl_pct))), h = H - 16 * z, last = s.curve[s.curve.length - 1].candle;
   for (const f of [0, 0.5, 1]) { const py = h - f * (h - 12 * z); line(g, 0, py, W, py, css("--line")); g.fillStyle = css("--dim"); g.fillText((top * f).toFixed(0) + "%", 2, py - 2); }
@@ -603,6 +578,8 @@ $("saveProxy").onclick = () => {
 async function start() {
   $("g7").title = "L-V 07:30–11:30 y 19:00–22:00 (Lima)";
   document.querySelectorAll(".seg").forEach(mountPill);
+  mountLayout(); mountDiscipline(); mountEggs(); renderTicket(null);
+  $("practice").onclick = openPractice;
   document.querySelectorAll(".logo, #g7").forEach(stage.watch);
   setMode(localStorage.getItem("sniper.mode") !== "tech");
   tick();

@@ -10,7 +10,7 @@ const effectiveCursor = (style, { fine, forced, reduced }) => (!fine || forced |
 // Aquí manda el del sistema: texto, arrastre, deshabilitados. El gráfico ya dibuja su propia mira. La misma lista está en style.css.
 const NATIVE = "input:not([type=checkbox], [type=radio], [type=range]), textarea, :disabled, .grip, #chart";
 const OVER = "button, a[href], summary, label, input, canvas[tabindex]";
-const DENSE = ".toggles, .journal, #gates, #scoreRows, .context, .cells";   // muchas cosas pequeñas juntas: se encoge a un punto
+const DENSE = ".toggles, .journal, #gates, #scoreRows, .context, .cells, .hud";   // muchas cosas pequeñas juntas: se encoge a un punto
 const CTA = ".primary";
 
 // Qué forma toma sobre un elemento. Puro, para poder probarlo.

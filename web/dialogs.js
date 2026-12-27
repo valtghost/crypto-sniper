@@ -4,11 +4,11 @@ const node = (cls, html = "", tag = "div") => { const el = document.createElemen
 
 /* ---------- ventana ---------- */
 // Hoja desde abajo en el móvil, centrada en PC. Se cierra con Escape o pulsando fuera -> null; al aceptar -> fn valor().
-// result: el botón no suena, suena el resultado. `html` es de confianza: lo que venga de datos debe llegar escapado.
-function modal({ title, html, ok = "Aceptar", cancel = "Cancelar", value = () => true, result = false, ready }) {
+// wide: hoja ancha. result: el botón no suena, suena el resultado. `html` es de confianza: lo que venga de datos debe llegar escapado.
+function modal({ title, html, ok = "Aceptar", cancel = "Cancelar", value = () => true, result = false, wide = false, ready }) {
   return new Promise((resolve) => {
     const back = document.activeElement;
-    const box = node("overlay", `<div class="shade"></div><form class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" novalidate>
+    const box = node("overlay", `<div class="shade"></div><form class="sheet${wide ? " wide" : ""}" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" novalidate>
       <h3 id="sheetTitle">${title}</h3><div class="sheet-body">${html}</div><p class="sheet-error" role="alert"></p>
       <div class="sheet-foot">${cancel ? `<button type="button" data-close>${cancel}</button>` : ""}<button class="primary" ${result ? 'data-sound="result"' : ""}>${ok}</button></div></form>`);
     box.dataset.overlay = "";

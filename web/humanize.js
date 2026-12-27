@@ -58,17 +58,22 @@ function waitFor(g, r) {
   }
 }
 
+// Etiqueta corta de cada espera. El orden es el de la lista: primero lo que depende solo del reloj.
+const WAIT_TAGS = { G7: "Reloj de Lima", G3: "Estructura", G6: "Estructura", G5: "Barrido", G9: "Noticias", G1: "Ganancia/riesgo", G2: "Probabilidades",
+  G4: "Margen", G8: "Apalancamiento", G10: "Desbloqueo" };
+
 function summarize(r) {
   const failed = r.gates.filter((g) => g.status === "FAIL");
   const points = Math.max(0, 80 - r.score);
-  const items = [];
-  if (!r.plan.available) items.push("Todavía no hay plan: " + (r.plan.reason || "sin confluencia") + ".");
-  if (points) items.push(`Subir el puntaje: ${r.score} de 100 (mínimo 80).`);
-  // El horario primero porque depende solo del reloj.
-  for (const g of [...failed].sort((x, y) => (y.id === "G7") - (x.id === "G7"))) {
+  const items = [], order = Object.keys(WAIT_TAGS);
+  const add = (tag, text) => { if (!items.some((x) => x.text === text)) items.push({ tag, text }); };
+  if (failed.some((g) => g.id === "G7")) add(WAIT_TAGS.G7, waitFor(failed.find((g) => g.id === "G7"), r));
+  if (!r.plan.available) add("Estructura", "Todavía no hay plan: " + (r.plan.reason || "sin confluencia") + ".");
+  for (const g of [...failed].sort((x, y) => order.indexOf(x.id) - order.indexOf(y.id))) {
     const text = waitFor(g, r);
-    if (!items.includes(text) && !text.startsWith("Se podrá evaluar")) items.push(text);   // ya cubierto por "no hay plan"
+    if (!text.startsWith("Se podrá evaluar")) add(WAIT_TAGS[g.id] || g.id, text);   // ya cubierto por "no hay plan"
   }
+  if (points) add("Puntaje", `Subir de ${r.score} a 80 o más.`);
   const total = items.length;
   const headline = r.validated ? "Plan validado: cumple el puntaje y los 10 filtros (simulación)." :
     `No operar aún — falta${total === 1 ? "" : "n"} ${total} condici${total === 1 ? "ón" : "ones"}.`;
@@ -83,3 +88,5 @@ function summarize(r) {
   } else next = "El puntaje ya alcanza. Falta resolver: " + failed.map((g) => (GATES[g.id] || [g.name])[0].toLowerCase()).join(", ") + ".";
   return { headline, items, next };
 }
+
+if (typeof module !== "undefined") module.exports = { GATES, WAIT_TAGS, planOk, gateLevel, summarize };
