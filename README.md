@@ -26,12 +26,41 @@ HUD oscuro con estética de mira telescópica, sin dependencias de frontend (HTM
 python web/server.py     # http://127.0.0.1:8765
 ```
 
+- Radar de volatilidad y selector de cripto con buscador.
+- Resumen «¿Qué falta esperar?» en lenguaje simple, con modo Simple/Técnico.
 - Gráfico 15m/4H con mira, zoom y capas activables (EMA, FVG, OTE, liquidez, entrada, SL, TP).
-- Reloj de Lima y estado de la ventana operativa.
-- Escaneo de un clic, puntaje, filtros G1-G10, curva e histograma Monte Carlo y ficha de tiro.
-- Bitácora manual: solo se registra un plan validado, y la firma se verifica en el servidor.
+- Puntaje, filtros G1-G10, Monte Carlo y ficha de tiro.
+- Bitácora manual con exportar/importar JSON y enlace de respaldo.
 
-El servidor escucha únicamente en tu máquina y usa el mismo motor de Python que el agente.
+### Publicarla (acceso desde el móvil)
+
+```
+navegador (motor Python en Pyodide)  ->  proxy (Cloudflare Worker)  ->  APIs públicas
+```
+
+1. **Proxy:** `cd proxy` y `npx wrangler deploy`. Antes, pon tu dominio en `ALLOWED_ORIGINS` (`proxy/wrangler.toml`).
+2. **Web:** en GitHub activa Pages con *Source: GitHub Actions* y crea la variable `SNIPER_PROXY_URL` con la URL del Worker.
+   Para Vercel o Cloudflare Pages: comando `python tools/build_static.py --proxy URL` y carpeta `dist`.
+3. **Probar en local:** `node proxy/dev.mjs`, luego `python tools/build_static.py --proxy http://127.0.0.1:8787` y
+   `python -m http.server 8790 -d dist`.
+
+| Variable del Worker | Qué hace | Por defecto |
+|---|---|---|
+| `ALLOWED_ORIGINS` | dominios que pueden usar el proxy (coma; `*` = cualquiera) | ninguno |
+| `CACHE_TTL_SECONDS` | caché de datos de mercado (15-60) | 30 |
+| `RATE_LIMIT_PER_MIN` | peticiones por IP y minuto | 180 |
+| `BYBIT_BASE` | dominio de la API de Bybit | `https://api.bybit.com` |
+
+Ninguna es secreta: no hay API keys.
+
+**Fuentes y fallback:** proxy configurado, si no el servidor local, y si ninguno responde, datos en caché con aviso y registro bloqueado.
+El servidor MCP usa stdio y un navegador no puede conectarse a él; el servidor local usa esos mismos módulos.
+
+**Límites del modo publicado:**
+- La bitácora vive en el navegador (`localStorage`). Se sincroniza a mano con JSON o enlace; borrar los datos del navegador la elimina junto con sus protecciones.
+- La firma detecta datos alterados por error, pero el dueño del navegador tiene acceso a la clave: no es a prueba de manipulación.
+- El límite por IP y la caché del proxy son por instancia del Worker, no globales.
+- Bybit y Binance bloquean algunas regiones; según dónde se ejecute el Worker pueden fallar. Si falta el OI de Binance o Bybit, G8 no aprueba.
 
 ## Estructura
 
@@ -49,7 +78,9 @@ El servidor escucha únicamente en tu máquina y usa el mismo motor de Python qu
     trade_journal.py       bitácora y enfriamiento
     chart_generator.py     gráficos 15m y 4H sincronizados
 .gemini/extensions/bybit-sniper/   servidor MCP para Gemini CLI
-web/                               interfaz web local (server.py, index.html, app.js, style.css)
+web/                               interfaz web (servidor local, frontend y arranque del motor en el navegador)
+proxy/                             Cloudflare Worker y ejecutor local
+tools/build_static.py              genera la web estática en dist/
 macro_events.json          eventos macro extra opcionales
 calibration.json           última calibración de OI/market cap
 ```

@@ -1,0 +1,13 @@
+name = "crypto-sniper-proxy"
+main = "worker.js"
+compatibility_date = "2026-01-01"
+
+[vars]
+# Pon aquí el dominio de tu frontend (sin barra final), p. ej. "https://valtghost.github.io"
+ALLOWED_ORIGINS = "https://valtghost.github.io"
+CACHE_TTL_SECONDS = "30"
+RATE_LIMIT_PER_MIN = "180"
+BYBIT_BASE = "https://api.bybit.com"
+
+[placement]
+mode = "smart"

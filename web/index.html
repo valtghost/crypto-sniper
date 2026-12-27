@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Crypto Sniper — La Mira</title>
-  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body class="simple">
   <header>
     <div class="brand"><span class="logo"></span>CRYPTO SNIPER <small>simulación</small></div>
     <div class="clock">
@@ -14,39 +14,64 @@
       <span id="g7" class="pill">G7 …</span>
       <span id="g7next" class="dim"></span>
     </div>
+    <div class="seg" role="group" aria-label="Nivel de detalle">
+      <button id="modeSimple" class="on" aria-pressed="true">Simple</button><button id="modeTech" aria-pressed="false">Técnico</button>
+    </div>
   </header>
 
   <main>
-    <section class="controls">
-      <div id="state" class="state idle"><i></i><span id="stateText">HOLD — EN ESPERA</span></div>
-      <label>Presupuesto <input id="budget" type="number" min="1" step="10" value="200"> USDT</label>
-      <button id="scan" class="primary">Listo para operar / Escanear</button>
-    </section>
-    <div id="alert" class="alert" hidden></div>
+    <div id="offline" class="banner warn" hidden></div>
+    <div id="alert" class="banner" hidden></div>
 
-    <section class="scope panel">
+    <section class="panel">
+      <div class="toolbar">
+        <h3>Radar de volatilidad</h3>
+        <input id="search" list="universe" placeholder="Buscar par…" aria-label="Buscar par" autocomplete="off">
+        <datalist id="universe"></datalist>
+        <button id="auto">Auto: más volátil libre</button>
+      </div>
+      <div id="radar" class="radar"><span class="dim">Cargando radar…</span></div>
+    </section>
+
+    <section class="panel summary" id="summary">
+      <div class="controls">
+        <div id="state" class="state idle"><i></i><span id="stateText">HOLD — EN ESPERA</span></div>
+        <label>Presupuesto <input id="budget" type="number" min="1" step="10" value="200"> USDT</label>
+        <button id="scan" class="primary">Listo para operar / Escanear</button>
+      </div>
+      <p id="headline" class="headline">Pulsa escanear o elige una moneda del radar.</p>
+      <ul id="waiting"></ul>
+      <p id="next" class="dim"></p>
+    </section>
+
+    <section class="panel scope">
       <div class="toolbar">
         <strong id="symbol">BTCUSDT</strong>
         <span class="seg"><button data-tf="15" class="on">15m</button><button data-tf="240">4H</button></span>
         <span class="toggles" id="toggles"></span>
       </div>
       <canvas id="chart" aria-label="Gráfico de velas"></canvas>
-      <div id="readout" class="readout dim">Rueda: zoom · arrastrar: desplazar</div>
+      <div id="readout" class="readout dim">Rueda o pellizco: zoom · arrastrar: desplazar</div>
     </section>
 
     <div id="report" hidden>
       <h2>Detalle del análisis</h2>
       <section class="grid">
-        <div class="panel score"><div id="scoreNum">–</div><div class="dim">puntaje / 100 (mínimo 80)</div><div id="verdict"></div><table id="scoreRows"></table></div>
-        <div class="panel"><h3>Filtros G1–G10</h3><table id="gates"></table></div>
+        <div class="panel score">
+          <div id="scoreNum">–</div><div class="dim">puntaje / 100 (mínimo 80)</div><div id="verdict"></div><table id="scoreRows"></table>
+        </div>
+        <div class="panel"><h3>Filtros G1–G10</h3><div id="gates"></div></div>
       </section>
-      <section class="panel"><h3>Contexto técnico y macro</h3><dl id="context"></dl></section>
+      <section class="panel"><h3>Contexto técnico y macro</h3><div id="context" class="context"></div></section>
       <section class="panel">
         <h3>Monte Carlo — 10.000 simulaciones</h3>
-        <div id="mcStats" class="stats"></div>
-        <div class="grid">
-          <figure><canvas id="curve"></canvas><figcaption>Probabilidad acumulada de tocar TP (verde) o SL (rojo), por vela de 15m</figcaption></figure>
-          <figure><canvas id="hist"></canvas><figcaption>Histograma del resultado final en R</figcaption></figure>
+        <div id="mcEmpty"></div>
+        <div id="mcBody">
+          <div id="mcStats" class="stats"></div>
+          <div class="grid">
+            <figure><canvas id="curve"></canvas><figcaption>Probabilidad acumulada de tocar TP (verde) o SL (rojo), por vela de 15m</figcaption></figure>
+            <figure><canvas id="hist"></canvas><figcaption>Distribución de resultados finales, en R (1 R = lo que arriesgas)</figcaption></figure>
+          </div>
         </div>
       </section>
 
@@ -57,11 +82,26 @@
     <section class="panel">
       <h3>Bitácora <small id="counter" class="dim"></small></h3>
       <div id="stats" class="dim"></div>
-      <div class="scroll"><table id="journal"></table></div>
+      <div id="journal" class="journal"></div>
+      <div class="toolbar">
+        <button id="export">Exportar JSON</button>
+        <button id="import">Importar JSON</button><input id="file" type="file" accept="application/json,.json" hidden>
+        <button id="backup">Copiar enlace de respaldo</button>
+        <span id="journalMsg" class="dim" role="status"></span>
+      </div>
     </section>
+
+    <details class="panel">
+      <summary>Fuente de datos: <span id="sourceName">detectando…</span></summary>
+      <p class="dim">URL de tu proxy (opcional). Se guarda solo en este navegador. Vacío = valor de config.js o servidor local.</p>
+      <div class="toolbar"><input id="proxy" type="url" placeholder="https://tu-proxy.workers.dev" class="wide"><button id="saveProxy">Guardar y recargar</button></div>
+    </details>
   </main>
 
   <footer>Herramienta educativa. No es asesoría financiera. No opera, no toca dinero real y no usa API keys.</footer>
-  <script src="/app.js"></script>
+  <script src="config.js"></script>
+  <script src="source.js"></script>
+  <script src="humanize.js"></script>
+  <script src="app.js"></script>
 </body>
 </html>

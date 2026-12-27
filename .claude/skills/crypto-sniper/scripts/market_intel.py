@@ -229,48 +229,54 @@ def _events(d):
     return (d.get("metadata") or {}).get("unlockEvents") or d.get("unlockEvents") or []
 
 
+def _unlock_source(base, project_name):
+    """(protocolo, [{timestamp, amount}]) de DefiLlama, o None si el token no está cubierto."""
+    idx = _cache_get("llama_index", 86400)
+    if idx is None:
+        raw = requests.get(f"{LLAMA}/emissionsBreakdown", headers=UA, timeout=30).json()
+        idx = {k: v.get("name") for k, v in raw.items()}
+        _cache_put("llama_index", idx)
+    names = {_norm(project_name), _norm(base)} - {""}
+    strip = lambda x: re.sub(r"(foundation|protocol|network|labs|dao|token)$", "", _norm(x))
+    slug = next((k for k, n in idx.items() if _norm(n) in names or _norm(k) in names), None) or             next((k for k, n in idx.items() if strip(n) in names or strip(k) in names), None)
+    cands = []
+    for c in (re.sub(r"[^a-z0-9]+", "-", (project_name or "").lower()).strip("-"), base.lower(), slug):
+        if c and c not in cands:
+            cands.append(c)
+    d = None
+    for c in cands:  # el slug directo ("arbitrum") suele traer los eventos; el del índice ("arbitrum-foundation") a veces no
+        r = requests.get(f"{LLAMA}/emissions/{c}", headers=UA, timeout=30)
+        if r.status_code != 200 or not r.headers.get("content-type", "").startswith("application/json"):
+            continue
+        dd = r.json()
+        if dd.get("documentedData"):
+            if d is None or _events(dd):
+                d = dd
+            if _events(dd):
+                break
+    if d is None:
+        return None
+    return d.get("name"), [{"timestamp": e["timestamp"], "amount": sum(c["amount"] for c in e.get("cliffAllocations", [])
+                                                                      if c.get("category") != "noncirculating")} for e in _events(d)]
+
+
 def fetch_unlocks(base, project_name, price, market_cap, days=7):
     """Próximos desbloqueos (cliff) del token según el dataset público de emisiones de DefiLlama.
 
     Devuelve covered=False si el token no está en el dataset (no se puede afirmar nada: se informa, no se bloquea).
-    pct_circ = tokens del cliff / suministro circulante (market cap / precio). Excluye categoría 'noncirculating' (tesorerías).
+    pct_circ = tokens del cliff / suministro circulante (market cap / precio). Excluye tesorerías ('noncirculating').
     """
     out = {"covered": False, "events": [], "max_pct_circ": 0.0, "next_hours": None}
     try:
-        idx = _cache_get("llama_index", 86400)
-        if idx is None:
-            raw = requests.get(f"{LLAMA}/emissionsBreakdown", headers=UA, timeout=30).json()
-            idx = {k: v.get("name") for k, v in raw.items()}
-            _cache_put("llama_index", idx)
-        names = {_norm(project_name), _norm(base)} - {""}
-        strip = lambda x: re.sub(r"(foundation|protocol|network|labs|dao|token)$", "", _norm(x))
-        slug = next((k for k, n in idx.items() if _norm(n) in names or _norm(k) in names), None) or             next((k for k, n in idx.items() if strip(n) in names or strip(k) in names), None)
-        cands = []
-        for c in (re.sub(r"[^a-z0-9]+", "-", (project_name or "").lower()).strip("-"), base.lower(), slug):
-            if c and c not in cands:
-                cands.append(c)
-        d = None
-        for c in cands:  # el slug directo ("arbitrum") suele traer los eventos; el del índice ("arbitrum-foundation") a veces no
-            r = requests.get(f"{LLAMA}/emissions/{c}", headers=UA, timeout=30)
-            if r.status_code != 200 or not r.headers.get("content-type", "").startswith("application/json"):
-                continue
-            dd = r.json()
-            if dd.get("documentedData"):
-                if d is None or _events(dd):
-                    d = dd
-                if _events(dd):
-                    break
-        if d is None:
+        found = _unlock_source(base, project_name)
+        if not found:
             return out
-        out["covered"], out["protocol"] = True, d.get("name")
+        out["covered"], out["protocol"] = True, found[0]
         supply = market_cap / price if market_cap and price else None
         now = time.time()
-        for ev in _events(d):
-            dt = ev["timestamp"] - now
-            if not 0 <= dt <= days * 86400:
-                continue
-            amt = sum(c["amount"] for c in ev.get("cliffAllocations", []) if c.get("category") != "noncirculating")
-            if amt <= 0:
+        for ev in found[1]:
+            dt, amt = ev["timestamp"] - now, ev["amount"]
+            if not 0 <= dt <= days * 86400 or amt <= 0:
                 continue
             pct = amt / supply if supply else None
             out["events"].append({"hours": round(dt / 3600, 1), "tokens": round(amt), "pct_circ": round(pct, 4) if pct is not None else None,

@@ -1,3 +1,4 @@
+html{color-scheme:dark}
 :root{--bg:#07090b;--panel:#0d1114;--line:#1d252b;--text:#c9d3da;--dim:#66757f;--green:#4ade80;--red:#f87171;--amber:#e3b341;--blue:#60a5fa;--violet:#a78bfa}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 ui-monospace,"Cascadia Mono",Consolas,monospace}
@@ -47,9 +48,54 @@ figure{margin:0}figure canvas{width:100%;height:200px}figcaption{font-size:11px;
 .stats div b{display:block;font-size:20px}
 .ticket{border-width:2px}.ticket.valid{border-color:var(--green)}.ticket.ref{border-color:var(--amber);border-style:dashed}
 .stamp{font-weight:700;letter-spacing:.25em;margin-bottom:10px}
-.ticket .cells{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:12px}
+.ticket .cells{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px;margin-bottom:12px}
 .ticket .cells b{display:block;font-size:19px}
 .LONG,.up{color:var(--green)}.SHORT,.down{color:var(--red)}
 code{font-size:11px;color:var(--dim);word-break:break-all}
 .scroll{overflow-x:auto}
 footer{text-align:center;color:var(--dim);font-size:12px;padding:20px}
+
+/* radar, resumen, semáforo, modo simple y móvil */
+header .seg button.on{background:var(--line)}
+.seg{display:inline-flex}
+.banner{border:1px solid var(--red);color:var(--red);border-radius:6px;padding:10px 14px}
+.banner.warn{border-color:var(--amber);color:var(--amber)}
+.toolbar h3{margin:0}
+.toolbar input{width:160px}.toolbar input.wide{width:min(420px,100%)}
+#auto{margin-left:auto}
+.radar{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(150px,1fr);gap:8px;overflow-x:auto;padding-bottom:6px}
+.coin{text-align:left;padding:8px 10px;line-height:1.35}
+.coin b{display:block}.coin span{display:block;font-size:11px;color:var(--dim)}
+.coin .up{color:var(--green)}.coin .down{color:var(--red)}.coin .flag{color:var(--amber)}
+.coin.on{border-color:var(--green);background:var(--line)}
+.summary .headline{font-size:18px;font-weight:700;margin:12px 0 6px}
+.summary ul{margin:0;padding-left:18px}.summary li{margin:2px 0}
+.gate{border-top:1px solid var(--line);padding:7px 0}
+.gate .top{display:flex;gap:10px;align-items:baseline}
+.gate .lvl{min-width:52px;font-weight:700;font-size:12px}
+.OK{color:var(--green)}.FALTA{color:var(--red)}.AVISO{color:var(--amber)}
+.gate p,.gate details{margin:2px 0 0 62px;font-size:12px}
+.gate summary{cursor:pointer;color:var(--dim)}
+.context{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}
+.context div{border-left:2px solid var(--line);padding-left:10px;overflow-wrap:anywhere}
+.context small{display:block;color:var(--dim)}
+.context em{display:block;font-style:normal;font-size:12px;color:var(--amber)}
+body.simple #scoreRows .detail,body.simple .tech{display:none}
+body:not(.simple) .plain{display:none}
+.mc-empty{border:1px dashed var(--line);border-radius:6px;padding:14px}
+.mc-empty li.FALTA::marker{content:"✗  "}.mc-empty li.OK::marker{content:"✓  "}
+.journal table td{white-space:nowrap}
+.journal .row{border-top:1px solid var(--line);padding:8px 0;display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center}
+main,main>*,#report>*,.grid>*{min-width:0}
+.grid{grid-template-columns:repeat(auto-fit,minmax(min(360px,100%),1fr))}
+body{overflow-wrap:break-word}
+@media (max-width:640px){
+  header{padding:10px 12px}.brand{letter-spacing:.15em}
+  main{padding:12px 10px}.panel{padding:11px}
+  .controls{flex-direction:column;align-items:stretch}
+  button{min-height:34px}
+  #chart{height:340px}
+  .toggles{margin-left:0}
+  #auto{margin-left:0}
+  .gate p,.gate details{margin-left:0}
+}

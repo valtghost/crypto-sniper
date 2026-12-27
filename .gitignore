@@ -14,3 +14,7 @@ __pycache__/
 *.pyc
 .venv/
 venv/
+
+# Web estática generada y Cloudflare local
+dist/
+.wrangler/

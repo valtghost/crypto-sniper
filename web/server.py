@@ -10,80 +10,27 @@ import json
 import os
 import sys
 import threading
-import uuid
-from datetime import timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 WEB = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(WEB)
+sys.path.insert(0, WEB)
 sys.path.insert(0, os.path.join(ROOT, ".claude", "skills", "crypto-sniper", "scripts"))
-import config as cfg  # noqa: E402
+import engine_api as api  # noqa: E402
 import scanner_bybit as sb  # noqa: E402
-import sniper_engine as se  # noqa: E402
-import trade_journal as tj  # noqa: E402
 
-STATIC = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"), "/style.css": ("style.css", "text/css")}
+FILES = ("index.html", "style.css", "app.js", "source.js", "humanize.js", "config.js", "engine-worker.js")
+TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css"}
+CSP = ("default-src 'self'; script-src 'self' https://cdn.jsdelivr.net https://unpkg.com 'wasm-unsafe-eval'; worker-src 'self'; "
+       "style-src 'self' 'unsafe-inline'; connect-src 'self' https: http://127.0.0.1:* http://localhost:*")
 LOCK = threading.Lock()   # un escaneo o una escritura de bitácora a la vez
-SCANS = {}                # scan_id -> resultado del motor (el navegador nunca envía niveles ni puntaje)
-
-
-def protections(budget):
-    """Enfriamiento de 24 h y límite de señales en 24 h móviles."""
-    cd = tj.cooldown_status(budget)
-    now = tj._now()
-    dates = sorted(d for d in (tj._parse(r["date"]) for r in tj.list_trades()) if d and d > now - timedelta(hours=24))
-    blocks = []
-    if cd["blocked"]:
-        blocks.append({"code": "COOLDOWN", "reason": cd["reason"], "seconds": cd["remaining_seconds"]})
-    if len(dates) >= cfg.MAX_SIGNALS_PER_24H:
-        unlock = dates[-cfg.MAX_SIGNALS_PER_24H] + timedelta(hours=24)
-        blocks.append({"code": "LIMIT", "reason": f"Máximo {cfg.MAX_SIGNALS_PER_24H} señales en 24 h.",
-                       "seconds": int((unlock - now).total_seconds())})
-    return {"blocks": blocks, "signals_24h": len(dates), "max_signals": cfg.MAX_SIGNALS_PER_24H}
-
-
-def status(budget):
-    return {"session": se.classify_session(), "protections": protections(budget),
-            "trades": tj.list_trades()[::-1][:30], "stats": tj.stats(),
-            "rules": {"min_score": cfg.MIN_SCORE, "min_rr": cfg.MIN_RR, "default_budget": cfg.DEFAULT_BUDGET_USDT,
-                      "hash_max_age_min": cfg.SCAN_HASH_MAX_AGE_MIN}}
 
 
 def candles(symbol, tf):
-    if not symbol.isalnum() or tf not in ("15", "240"):
-        raise ValueError("Par o temporalidad no válidos.")
-    return sb.get_klines(symbol.upper(), tf, 200)
-
-
-def scan(budget):
-    res = se.evaluate(None, budget)
-    if res.get("blocked") or res.get("error"):
-        return {"blocked": True, "message": res.get("message") or res.get("error")}
-    res["candles"] = {tf: candles(res["symbol"], tf) for tf in ("15", "240")}
-    res["scan_id"] = uuid.uuid4().hex
-    SCANS.clear()
-    SCANS[res["scan_id"]] = res
-    return res
-
-
-def register(scan_id):
-    """Registro MANUAL de un plan validado. Todo sale del escaneo guardado; la bitácora verifica la firma."""
-    r = SCANS.get(scan_id)
-    if not r:
-        return {"error": "Ese escaneo ya no está disponible. Vuelve a escanear."}
-    if not r["validated"]:
-        return {"error": "Solo se puede registrar un PLAN VALIDADO."}
-    return tj.add_signal(r["symbol"], r["budget_usdt"], r["plan"]["entry"], r["risk"]["sl_used"], r["plan"]["tp"],
-                         reasons="web", atr=r["analysis"]["atr_15m"], score=r["score"], scan_hash=r["scan_hash"],
-                         scan_ts=r["scan_timestamp"], session_status=r["session_status"])
-
-
-def _budget(value):
-    b = float(value or cfg.DEFAULT_BUDGET_USDT)
-    if not 1 <= b <= 1_000_000:
-        raise ValueError("Presupuesto fuera de rango (1 a 1.000.000 USDT).")
-    return b
+    if tf not in ("15", "240"):
+        raise ValueError("Temporalidad no válida.")
+    return sb.get_klines(api.check_symbol(symbol), tf, 200)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -93,7 +40,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", f"{ctype}; charset=utf-8")
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
-        self.send_header("Content-Security-Policy", "default-src 'self'")
+        self.send_header("Content-Security-Policy", CSP)
         self.end_headers()
         self.wfile.write(data)
 
@@ -114,14 +61,17 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(403, {"error": "host no permitido"})
         u = urlparse(self.path)
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
-        if u.path in STATIC:
-            name, ctype = STATIC[u.path]
+        name = "index.html" if u.path == "/" else u.path[1:]
+        if name in FILES:
             with open(os.path.join(WEB, name), "rb") as fh:
-                return self._send(200, fh.read(), ctype)
-        if u.path == "/api/status":
-            return self._run(lambda: status(_budget(q.get("budget"))))
-        if u.path == "/api/candles":
-            return self._run(lambda: candles(q.get("symbol", "BTCUSDT"), q.get("tf", "15")))
+                return self._send(200, fh.read(), TYPES[os.path.splitext(name)[1]])
+        routes = {"/api/health": lambda: {"ok": True, "service": "crypto-sniper-local"},
+                  "/api/status": lambda: api.status(q.get("budget")),
+                  "/api/radar": api.radar,
+                  "/api/journal": api.export_journal,
+                  "/api/candles": lambda: candles(q.get("symbol", "BTCUSDT"), q.get("tf", "15"))}
+        if u.path in routes:
+            return self._run(routes[u.path])
         self._send(404, {"error": "no encontrado"})
 
     def do_POST(self):
@@ -129,14 +79,13 @@ class Handler(BaseHTTPRequestHandler):
         if not self._local() or self.headers.get("X-Sniper") != "1":
             return self._send(403, {"error": "petición no permitida"})
         try:
-            body = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 10_000)) or b"{}")
+            body = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 2_000_000)) or b"{}")
         except ValueError:
             return self._send(400, {"error": "JSON no válido"})
-        routes = {"/api/scan": lambda: scan(_budget(body.get("budget"))),
-                  "/api/register": lambda: register(body.get("scan_id")),
-                  "/api/trade/fill": lambda: tj.fill_trade(int(body["id"])),
-                  "/api/trade/cancel": lambda: tj.cancel_trade(int(body["id"])),
-                  "/api/trade/close": lambda: tj.close_trade(int(body["id"]), _price(body.get("exit")))}
+        routes = {"/api/scan": lambda: api.scan(body.get("budget"), body.get("symbol")),
+                  "/api/register": lambda: api.register(body.get("scan_id")),
+                  "/api/trade": lambda: api.trade(body.get("action"), body.get("id"), body.get("exit")),
+                  "/api/journal": lambda: api.import_journal(body)}
         fn = routes.get(urlparse(self.path).path)
         if not fn:
             return self._send(404, {"error": "no encontrado"})
@@ -145,13 +94,6 @@ class Handler(BaseHTTPRequestHandler):
 
     def log_message(self, *args):
         pass
-
-
-def _price(value):
-    p = float(value or 0)
-    if not p > 0:
-        raise ValueError("Precio de salida no válido.")
-    return p
 
 
 if __name__ == "__main__":

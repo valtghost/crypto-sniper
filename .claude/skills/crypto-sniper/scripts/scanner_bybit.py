@@ -62,6 +62,7 @@ def get_top_volatile_pairs(limit=5):
             "volume24h_usdt": round(_f(p["turnover24h"])),
             "fundingRate_pct": round(_f(p.get("fundingRate")) * 100, 4),
             "openInterestValue": round(_f(p.get("openInterestValue"))),
+            "range24h_pct": round((_f(p.get("highPrice24h")) - _f(p.get("lowPrice24h"))) / _f(p["lastPrice"]) * 100, 2) if _f(p["lastPrice"]) else 0.0,
         }
         for p in pairs[:limit]
     ]
@@ -638,6 +639,10 @@ def build_analysis(symbol=None, budget=None):
     agg = mi.aggregate_open_interest(symbol, price, ticker["openInterestValue"])
     lev = assess_leverage_pump(agg["total_usd"], ticker["turnover24h"], get_spot_turnover(symbol),
                                get_market_data(symbol, price), ticker["openInterestValue"], agg["exchanges"])
+    missing = [x for x in agg.get("failed", []) if x in ("Binance", "Bybit")]
+    if missing and lev["level"] in ("LOW", "MEDIUM"):  # OI incompleto: no se puede descartar el pump (falla cerrado)
+        lev["level"] = "UNKNOWN"
+        lev["notes"].insert(0, f"OI parcial: no respondió {', '.join(missing)}.")
 
     plan = {"available": False, "reason": conf["reason"] or "sin dirección"}
     if conf["direction"] and conf["closest_fvg"] is not None:

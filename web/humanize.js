@@ -1,0 +1,85 @@
+// Traduce los gates del motor a lenguaje simple. No cambia resultados: solo los explica.
+"use strict";
+const GATES = {
+  G1: ["Ganancia frente a riesgo", "Que la ganancia posible sea al menos 2.5 veces la pérdida, arriesgando 5% o menos."],
+  G2: ["Probabilidades a favor", "Que al simular la operación 10.000 veces el promedio salga positivo."],
+  G3: ["Zona de entrada confirmada", "Que el hueco de precio (FVG) coincida con la zona de retroceso ideal (OTE)."],
+  G4: ["Margen disponible", "Que te quede presupuesto libre para abrir la posición."],
+  G5: ["Riesgo de barrida", "Que no sea probable un movimiento brusco que salte los stops."],
+  G6: ["Entrada alcanzable", "Que el precio de entrada no esté demasiado lejos del actual."],
+  G7: ["Horario de operación", "Lunes a viernes, 07:30–11:30 o 19:00–22:00 (hora de Lima)."],
+  G8: ["Sin subida inflada", "Que no haya demasiado dinero prestado (open interest) para el tamaño de la moneda."],
+  G9: ["Sin malas noticias", "Sin hackeos, delistados ni demandas sobre este activo en las noticias."],
+  G10: ["Sin desbloqueo grande", "Que no se vaya a liberar una cantidad grande de tokens pronto."],
+};
+const METRICS = {
+  trend: "La dirección de fondo. Sin tendencia clara no hay hacia dónde apuntar.",
+  price: "ATR es cuánto se mueve el precio en 15 minutos: cuanto mayor, más lejos va el stop.",
+  volume: "Volumen relativo sobre 1 = hay participación. Funding alto = demasiada gente del mismo lado.",
+  sweep: "Con riesgo alto, el precio suele saltar stops antes de avanzar.",
+  oi: "Mucho dinero prestado en una moneda pequeña puede terminar en una caída violenta.",
+  calendar: "Alrededor de datos macro el precio se mueve sin respetar niveles.",
+  news: "Una mala noticia del activo invalida el análisis del gráfico.",
+  unlock: "Si se liberan muchos tokens, suele haber presión de venta.",
+};
+
+const planOk = (r) => r.plan.available && r.risk && r.risk.direction;
+
+function gateLevel(g, r) {
+  if (g.status === "FAIL") return "FALTA";
+  const lp = r.analysis.leverage_pump, ul = r.intel.unlocks || {};
+  if ((g.id === "G8" && lp.level === "MEDIUM") || (g.id === "G10" && (!ul.covered || (ul.events || []).length)) ||
+      (g.id === "G9" && r.intel.news.warnings.length) || (g.id === "G5" && r.analysis.sweep_risk.risk_level === "MEDIUM")) return "AVISO";
+  return "OK";
+}
+
+// "Qué falta esperar" para cada gate que falla.
+function waitFor(g, r) {
+  const a = r.analysis, p = r.plan, s = r.simulation, lp = a.leverage_pump;
+  const noPlan = "Se podrá evaluar cuando exista un plan (entrada, stop y objetivo).";
+  switch (g.id) {
+    case "G1": return planOk(r) ? `Mejorar la relación ganancia/riesgo: ahora ${r.risk.risk_reward_ratio}, se pide 1:2.5 o más.` : noPlan;
+    case "G2": return s && !s.error ? `Que las probabilidades mejoren: hoy el promedio es ${s.expected_R_monte_carlo} R (se pide mayor que 0).` : noPlan;
+    case "G3": return "Esperar que el hueco de precio (FVG) se alinee con la zona de retroceso (OTE).";
+    case "G4": return "Liberar margen: cierra o cancela operaciones de la bitácora, o revisa el presupuesto.";
+    case "G5": {
+      const side = a.sweep_risk.crowded_side;
+      return "Esperar que baje el riesgo de barrida" + (side === "LONGS_CROWDED" ? " (hay demasiados compradores apalancados)." :
+        side === "SHORTS_CROWDED" ? " (hay demasiados vendedores en corto)." : " (hay stops acumulados muy cerca del precio).");
+    }
+    case "G6": return p.available ? `Esperar que el precio se acerque a la zona: está a ${p.zone_distance_pct}% (máximo 4.5%).` : noPlan;
+    case "G7": return "Esperar la ventana de Lima: " + (r.session.next_window ? r.session.next_window.text : "lunes 07:30") + ".";
+    case "G8": return lp.level === "UNKNOWN" ? "No se pudo medir el apalancamiento: reintenta cuando las fuentes respondan." :
+      "Esperar que baje el dinero prestado en esta moneda, o elegir otra del radar.";
+    case "G9": return r.intel.news.adverse.length ? "Hay una noticia adversa: esperar a que salga de las últimas 24 h o elegir otra moneda." :
+      "Las fuentes de noticias no respondieron: vuelve a escanear.";
+    case "G10": return "Esperar a que pase el desbloqueo de tokens.";
+    default: return g.name;
+  }
+}
+
+function summarize(r) {
+  const failed = r.gates.filter((g) => g.status === "FAIL");
+  const points = Math.max(0, 80 - r.score);
+  const items = [];
+  if (!r.plan.available) items.push("Todavía no hay plan: " + (r.plan.reason || "sin confluencia") + ".");
+  if (points) items.push(`Subir el puntaje: ${r.score} de 100 (mínimo 80).`);
+  // El horario primero porque depende solo del reloj.
+  for (const g of [...failed].sort((x, y) => (y.id === "G7") - (x.id === "G7"))) {
+    const text = waitFor(g, r);
+    if (!items.includes(text) && !text.startsWith("Se podrá evaluar")) items.push(text);   // ya cubierto por "no hay plan"
+  }
+  const total = items.length;
+  const headline = r.validated ? "Plan validado: cumple el puntaje y los 10 filtros (simulación)." :
+    `No operar aún — falta${total === 1 ? "" : "n"} ${total} condici${total === 1 ? "ón" : "ones"}.`;
+  const gaps = r.score_rows.filter((x) => x.points < x.max).sort((x, y) => y.max - y.points - (x.max - x.points));
+  let next;
+  if (r.validated) next = "Revisa la ficha de tiro. Registrarla en la bitácora es opcional y manual.";
+  else if (points) {
+    let sum = 0;
+    const need = [];
+    for (const x of gaps) { need.push(`${x.criterion} (+${x.max - x.points})`); sum += x.max - x.points; if (sum >= points) break; }
+    next = `Para pasar de ${r.score} a 80 o más tendría que cumplirse: ${need.join(", ")}.`;
+  } else next = "El puntaje ya alcanza. Falta resolver: " + failed.map((g) => (GATES[g.id] || [g.name])[0].toLowerCase()).join(", ") + ".";
+  return { headline, items, next };
+}
