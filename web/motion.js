@@ -204,3 +204,35 @@ const magnet = (() => {
   document.querySelectorAll("header, header > *, main > *, .toolbar > *").forEach((el) => ro.observe(el));
   return { pause(yes) { paused = yes; if (yes) releaseAll(true); else invalidate(); } };
 })();
+
+/* ---------- detalles con vida ---------- */
+// Una animación continua solo corre (data-live) si su elemento está en pantalla, la pestaña se ve y no hay una ventana encima. Máximo 6 a la vez.
+const MAX_LIVE = 6;
+const stage = (() => {
+  const seen = new Map();
+  const update = () => {
+    const off = document.hidden || !!document.querySelector("[data-overlay]");
+    let used = 0;
+    for (const [el, on] of seen) {
+      if (!el.isConnected) { seen.delete(el); io.unobserve(el); continue; }
+      el.toggleAttribute("data-live", !off && on && used++ < MAX_LIVE);
+    }
+  };
+  const io = new IntersectionObserver((list) => { for (const e of list) if (seen.has(e.target)) seen.set(e.target, e.isIntersecting); update(); });
+  document.addEventListener("visibilitychange", update);
+  new MutationObserver(update).observe(document.body, { childList: true });   // las ventanas son hijas directas de <body>
+  return { watch(el) { if (el && !seen.has(el)) { seen.set(el, false); io.observe(el); } } };
+})();
+
+/* ---------- pantalla de carga ---------- */
+// Sale cuando la página está lista, o si algo falla. Si ni siquiera llega a correr este código, la quita style.css a los 12 s.
+let ready = () => {
+  ready = () => {};
+  const box = document.getElementById("splash");
+  if (!box) return;
+  enter(document.querySelectorAll("main > section, main > details"));
+  if (calm() || document.hidden) return box.remove();
+  box.lastElementChild.animate([{ opacity: 0, transform: "scale(1.8)" }], { ...MOVE, fill: "forwards" });
+  box.animate({ opacity: [1, 0] }, { ...MOVE, fill: "forwards" }).finished.finally(() => box.remove());
+};
+for (const type of ["error", "unhandledrejection"]) addEventListener(type, () => ready());

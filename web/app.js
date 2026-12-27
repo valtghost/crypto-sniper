@@ -9,8 +9,8 @@ const store = {
   set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* cuota llena: se omite la caché */ } },
 };
 
-const LAYERS = [["ema20", "EMA20", "--blue"], ["ema50", "EMA50", "--violet"], ["fvg", "FVG", "--amber"], ["ote", "OTE", "--green"],
-  ["liq", "Liquidez", "--dim"], ["entry", "Entrada", "--text"], ["sl", "SL", "--red"], ["tp", "TP", "--green"]];
+const LAYERS = [["ema20", "EMA20", "--info"], ["ema50", "EMA50", "--aux"], ["fvg", "FVG", "--warn"], ["ote", "OTE", "--up"],
+  ["liq", "Liquidez", "--dim"], ["entry", "Entrada", "--text"], ["sl", "SL", "--down"], ["tp", "TP", "--up"]];
 const state = { scan: null, status: null, tf: "15", symbol: "BTCUSDT", candles: [], view: { count: window.innerWidth < 640 ? 60 : 110, offset: 0 },
   mouse: null, on: Object.fromEntries(LAYERS.map((l) => [l[0], true])), blockUntil: 0, blockReason: "", scanning: false, wanted: undefined,
   registered: new Set(), radar: null };
@@ -198,7 +198,7 @@ function renderReport(r) {
 function renderTicket(r) {
   const box = $("ticket"), p = r.plan, k = r.risk;
   box.className = "panel ticket " + (r.validated ? "valid" : "ref");
-  const stamp = `<div class="stamp ${r.validated ? "up" : ""}">${r.validated ? "◎ OBJETIVO VALIDADO" : "SOLO REFERENCIA — NO EJECUTAR"}${r.stale ? " · DATOS EN CACHÉ" : ""}</div>`;
+  const stamp = `<div class="stamp ${r.validated ? "up" : ""}">${r.validated ? "<i>◎</i> OBJETIVO VALIDADO" : "SOLO REFERENCIA — NO EJECUTAR"}${r.stale ? " · DATOS EN CACHÉ" : ""}</div>`;
   if (!planOk(r)) {
     box.innerHTML = stamp + `<p>Sin plan para ${esc(r.symbol)}: ${esc(p.reason || (k && k.rejection_reason) || "no hay confluencia")}.</p><button id="register" data-magnet disabled><span></span></button>`;
     return tick();
@@ -214,6 +214,7 @@ function renderTicket(r) {
     `</div><p class="dim">Vigencia de la orden: ${k.expiry_candles_15m} velas de 15m. Cifras sin comisiones ni funding.</p>` +
     `<button id="register" class="primary" data-magnet data-sound="result"><span></span></button> ` +
     (r.scan_hash ? `<code>firma ${esc(r.scan_hash)} · ts ${r.scan_timestamp}</code>` : `<code>sin firma: el motor solo firma planes validados</code>`);
+  stage.watch(box.querySelector(".stamp i"));
   $("register").onclick = async () => {
     try { await source.register(r.scan_id); state.registered.add(r.scan_id); sound("confirm", 8000); }
     catch (e) { fail(e.message); }
@@ -327,10 +328,11 @@ async function readBackupLink() {
 }
 
 /* ---------- canvas ---------- */
+const u = () => parseFloat(getComputedStyle(document.documentElement).fontSize) / 16;   // escala de la interfaz: textos y márgenes del canvas
 function fit(cv) {
   const dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
   cv.width = w * dpr; cv.height = h * dpr;
-  const g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.font = "11px ui-monospace,Consolas,monospace";
+  const g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.font = `${11 * u()}px ui-monospace,Consolas,monospace`;
   return [g, w, h];
 }
 function line(g, x1, y1, x2, y2, color, dash = []) {
@@ -345,7 +347,7 @@ function ema(values, n) {
 
 const draw = () => paint();
 function paint() {
-  const [g, W, H] = fit($("chart"));
+  const [g, W, H] = fit($("chart")), z = u();
   const all = state.candles;
   if (!all.length) return;
   const count = Math.min(state.view.count, all.length);
@@ -358,34 +360,34 @@ function paint() {
   let lo = Math.min(...vis.map((c) => c.low)), hi = Math.max(...vis.map((c) => c.high));
   for (const k in levels) if (state.on[k]) { lo = Math.min(lo, levels[k]); hi = Math.max(hi, levels[k]); }
   const pad = (hi - lo) * 0.06 || 1; lo -= pad; hi += pad;
-  const R = 74, B = 20, pw = W - R, ph = H - B, step = pw / (count + 4);
+  const R = 74 * z, B = 20 * z, pw = W - R, ph = H - B, step = pw / (count + 4);
   const x = (i) => i * step + step / 2, y = (p) => ((hi - p) / (hi - lo)) * ph, price = (py) => hi - (py / ph) * (hi - lo);
 
   for (let i = 0; i <= 5; i++) {
     const p = lo + ((hi - lo) * i) / 5;
     line(g, 0, y(p), pw, y(p), css("--line"));
-    g.fillStyle = css("--dim"); g.fillText(num(p), pw + 6, Math.max(10, y(p) + 4));
+    g.fillStyle = css("--dim"); g.fillText(num(p), pw + 6 * z, Math.max(10 * z, y(p) + 4 * z));
   }
   g.save(); g.beginPath(); g.rect(0, 0, pw, ph); g.clip();
   const zone = (bottom, top, color, label) => {
     g.fillStyle = color + "22"; g.fillRect(0, y(top), pw, Math.max(1, y(bottom) - y(top)));
-    g.fillStyle = color; g.fillText(label, 6, y(top) + 12);
+    g.fillStyle = color; g.fillText(label, 6 * z, y(top) + 12 * z);
   };
-  if (a && state.on.ote && a.fibonacci_15m_40candles.ote_zone) zone(...a.fibonacci_15m_40candles.ote_zone, css("--green"), "OTE 0.618–0.786");
-  if (a && state.on.fvg) for (const f of state.tf === "15" ? a.unmitigated_fvgs_15m : a.unmitigated_fvgs_4h) zone(f.bottom, f.top, css("--amber"), "FVG");
+  if (a && state.on.ote && a.fibonacci_15m_40candles.ote_zone) zone(...a.fibonacci_15m_40candles.ote_zone, css("--up"), "OTE 0.618–0.786");
+  if (a && state.on.fvg) for (const f of state.tf === "15" ? a.unmitigated_fvgs_15m : a.unmitigated_fvgs_4h) zone(f.bottom, f.top, css("--warn"), "FVG");
   if (a && state.on.liq) {
     const liq = state.tf === "15" ? a.liquidity_15m : a.liquidity_4h;
     for (const [key, tag] of [["equal_highs", "EQH"], ["equal_lows", "EQL"]]) for (const l of liq[key]) {
-      line(g, 0, y(l.level), pw, y(l.level), css("--dim"), [2, 4]); g.fillStyle = css("--dim"); g.fillText(tag, pw - 30, y(l.level) - 3);
+      line(g, 0, y(l.level), pw, y(l.level), css("--dim"), [2, 4]); g.fillStyle = css("--dim"); g.fillText(tag, pw - 30 * z, y(l.level) - 3 * z);
     }
   }
   vis.forEach((c, i) => {
-    const col = css(c.close >= c.open ? "--green" : "--red");
+    const col = css(c.close >= c.open ? "--up" : "--down");
     line(g, x(i), y(c.high), x(i), y(c.low), col);
     g.fillStyle = col; g.fillRect(x(i) - step * 0.32, y(Math.max(c.open, c.close)), Math.max(1, step * 0.64), Math.max(1, Math.abs(y(c.open) - y(c.close))));
   });
   const closes = all.map((c) => c.close);
-  for (const [key, n, color] of [["ema20", 20, "--blue"], ["ema50", 50, "--violet"]]) {
+  for (const [key, n, color] of [["ema20", 20, "--info"], ["ema50", 50, "--aux"]]) {
     if (!state.on[key]) continue;
     const e = ema(closes, n).slice(start, start + count);
     g.strokeStyle = css(color); g.beginPath();
@@ -393,25 +395,25 @@ function paint() {
     g.stroke();
   }
   g.restore();
-  for (const [k, label, color] of [["entry", "ENTRADA", "--text"], ["sl", "SL", "--red"], ["tp", "TP", "--green"]]) {
+  for (const [k, label, color] of [["entry", "ENTRADA", "--text"], ["sl", "SL", "--down"], ["tp", "TP", "--up"]]) {
     if (!(k in levels) || !state.on[k]) continue;
     const py = y(levels[k]);
     line(g, 0, py, pw, py, css(color), r.validated ? [] : [8, 5]);
-    g.fillStyle = css(color); g.fillRect(pw, py - 8, R, 16);
-    g.fillStyle = css("--bg"); g.fillText(num(levels[k]), pw + 6, py + 4);
-    g.fillStyle = css(color); g.fillText(label, pw - label.length * 7 - 40, py - 4);
+    g.fillStyle = css(color); g.fillRect(pw, py - 8 * z, R, 16 * z);
+    g.fillStyle = css("--bg"); g.fillText(num(levels[k]), pw + 6 * z, py + 4 * z);
+    g.fillStyle = css(color); g.fillText(label, pw - (label.length * 7 + 40) * z, py - 4 * z);
   }
   // Mira: sigue al cursor; en reposo se fija sobre la entrada (objetivo) o la última vela.
   const m = state.mouse && state.mouse.x < pw && state.mouse.y < ph ? state.mouse : null;
   const cx = m ? m.x : x(count - 1), cy = m ? m.y : y(levels.entry ?? vis[count - 1].close);
-  const col = css(r ? (r.validated ? "--green" : "--amber") : "--dim");
+  const col = css(r ? (r.validated ? "--up" : "--warn") : "--dim");
   line(g, 0, cy, pw, cy, col + "55"); line(g, cx, 0, cx, ph, col + "55");
   g.strokeStyle = col; g.lineWidth = 1.2;
-  for (const radius of [9, 26]) { g.beginPath(); g.arc(cx, cy, radius, 0, Math.PI * 2); g.stroke(); }
-  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) line(g, cx + dx * 20, cy + dy * 20, cx + dx * 40, cy + dy * 40, col);
+  for (const radius of [9, 26]) { g.beginPath(); g.arc(cx, cy, radius * z, 0, Math.PI * 2); g.stroke(); }
+  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) line(g, cx + dx * 20 * z, cy + dy * 20 * z, cx + dx * 40 * z, cy + dy * 40 * z, col);
   g.lineWidth = 1;
   const stamp = (t) => new Date(t - 5 * 3600e3).toISOString().slice(5, 16).replace("T", " ");
-  for (let i = 0; i < count; i += Math.ceil(110 / step)) { g.fillStyle = css("--dim"); g.fillText(stamp(vis[i].ts), x(i) - 30, H - 6); }
+  for (let i = 0; i < count; i += Math.ceil(110 * z / step)) { g.fillStyle = css("--dim"); g.fillText(stamp(vis[i].ts), x(i) - 30 * z, H - 6 * z); }
   if (m) {
     const i = Math.max(0, Math.min(count - 1, Math.floor(m.x / step))), c = vis[i];
     $("readout").textContent = `${stamp(c.ts)} Lima  O ${num(c.open)}  H ${num(c.high)}  L ${num(c.low)}  C ${num(c.close)}  · mira ${num(price(m.y))}`;
@@ -436,23 +438,56 @@ function renderMonteCarlo(r) {
   $("mcStats").innerHTML = st("esperanza matemática", `${s.expected_R_monte_carlo} R`, s.expected_R_monte_carlo > 0 ? "up" : "down") +
     st("probabilidad TP", mc.prob_tp_pct + "%", "up") + st("probabilidad SL", mc.prob_sl_pct + "%", "down") +
     st("ninguno", mc.prob_neither_pct + "%") + st("TP de equilibrio", s.breakeven_prob_tp_pct + "%");
-  let [g, W, H] = fit($("curve"));
-  const top = Math.max(1, ...s.curve.map((p) => Math.max(p.tp_pct, p.sl_pct))), h = H - 16, last = s.curve[s.curve.length - 1].candle;
-  for (const f of [0, 0.5, 1]) { const py = h - f * (h - 12); line(g, 0, py, W, py, css("--line")); g.fillStyle = css("--dim"); g.fillText((top * f).toFixed(0) + "%", 2, py - 2); }
-  for (const [key, color] of [["tp_pct", "--green"], ["sl_pct", "--red"]]) {
+  const [g, W, H] = fit($("curve")), z = u();
+  const top = Math.max(1, ...s.curve.map((p) => Math.max(p.tp_pct, p.sl_pct))), h = H - 16 * z, last = s.curve[s.curve.length - 1].candle;
+  for (const f of [0, 0.5, 1]) { const py = h - f * (h - 12 * z); line(g, 0, py, W, py, css("--line")); g.fillStyle = css("--dim"); g.fillText((top * f).toFixed(0) + "%", 2, py - 2); }
+  for (const [key, color] of [["tp_pct", "--up"], ["sl_pct", "--down"]]) {
     g.strokeStyle = css(color); g.lineWidth = 2; g.beginPath();
-    s.curve.forEach((p, i) => { const px = (p.candle / last) * W, py = h - (p[key] / top) * (h - 12); i ? g.lineTo(px, py) : g.moveTo(px, py); });
+    s.curve.forEach((p, i) => { const px = (p.candle / last) * W, py = h - (p[key] / top) * (h - 12 * z); i ? g.lineTo(px, py) : g.moveTo(px, py); });
     g.stroke();
   }
-  g.fillStyle = css("--dim"); g.fillText(`${last} velas`, W - 58, H - 3);
-  [g, W, H] = fit($("hist"));
-  const max = Math.max(...s.histogram.map((b) => b.count)), bw = W / s.histogram.length, hh = H - 16;
-  s.histogram.forEach((b, i) => {
-    g.fillStyle = css(b.r_to <= 0 ? "--red" : "--green") + "aa";
-    const bh = (b.count / max) * (hh - 4); g.fillRect(i * bw + 1, hh - bh, bw - 2, bh);
-  });
-  g.fillStyle = css("--dim"); g.fillText(s.histogram[0].r_from + " R", 0, H - 3); g.fillText(s.histogram[s.histogram.length - 1].r_to + " R", W - 52, H - 3);
+  g.fillStyle = css("--dim"); g.fillText(`${last} velas`, W - 58 * z, H - 3 * z);
+  hist.data = s.histogram; hist.at = -1; hist.lift = s.histogram.map(() => 0); $("histNow").textContent = "";
+  paintHist();
 }
+// Histograma: la barra bajo el cursor (o elegida con las flechas) se levanta.
+const hist = { data: [], at: -1, lift: [], frame: 0, then: 0 };
+function paintHist() {
+  const [g, W, H] = fit($("hist")), z = u(), all = hist.data;
+  const max = Math.max(...all.map((b) => b.count)), bw = W / all.length, hh = H - 16 * z, up = 7 * z;
+  all.forEach((b, i) => {
+    g.fillStyle = css(b.r_to <= 0 ? "--down" : "--up") + (i === hist.at ? "" : "aa");
+    const bh = (b.count / max) * (hh - up); g.fillRect(i * bw + 1, hh - bh - hist.lift[i] * up, bw - 2, bh);
+  });
+  g.fillStyle = css("--dim"); g.fillText(all[0].r_from + " R", 0, H - 3 * z); g.fillText(all[all.length - 1].r_to + " R", W - 52 * z, H - 3 * z);
+}
+function liftHist(at) {
+  if (at === hist.at || !hist.data.length) return;
+  hist.at = at;
+  const b = hist.data[at], total = hist.data.reduce((n, x) => n + x.count, 0);
+  $("histNow").textContent = b ? `De ${b.r_from} a ${b.r_to} R: ${(b.count / total * 100).toFixed(1)}%` : "";
+  const step = (now) => {
+    const k = calm() ? 1 : 1 - Math.exp(-Math.min(50, now - hist.then) / 45);
+    let moving = false;
+    hist.then = now;
+    hist.lift = hist.lift.map((v, i) => { const to = i === hist.at ? 1 : 0, d = to - v; if (Math.abs(d) < 0.02) return to; moving = true; return v + d * k; });
+    paintHist();
+    hist.frame = moving ? requestAnimationFrame(step) : 0;
+  };
+  if (!hist.frame) { hist.then = performance.now(); hist.frame = requestAnimationFrame(step); }
+}
+{
+  const cv = $("hist"), last = () => hist.data.length - 1;
+  cv.onpointermove = (e) => liftHist(Math.max(0, Math.min(last(), Math.floor((e.offsetX / cv.clientWidth) * hist.data.length))));
+  cv.onpointerleave = cv.onblur = () => liftHist(-1);
+  cv.onfocus = () => { if (cv.matches(":focus-visible")) liftHist(hist.data.reduce((m, b, i, all) => (b.count > all[m].count ? i : m), 0)); };
+  cv.onkeydown = (e) => {
+    const to = { ArrowLeft: Math.max(0, hist.at - 1), ArrowRight: Math.min(last(), hist.at + 1), Home: 0, End: last() }[e.key];
+    if (to == null) return;
+    e.preventDefault(); liftHist(to);
+  };
+}
+function repaint() { paint(); if (state.scan) renderMonteCarlo(state.scan); }   // cambió el tema o el tamaño
 
 /* ---------- interacción ---------- */
 async function loadCandles() {
@@ -494,14 +529,14 @@ cv.onpointermove = (e) => {
     if (pinch && d) zoom(pinch / d);
     pinch = d;
   } else if (dragX != null) {
-    const moved = Math.trunc((e.offsetX - dragX) / ((cv.clientWidth - 74) / state.view.count));
+    const moved = Math.trunc((e.offsetX - dragX) / ((cv.clientWidth - 74 * u()) / state.view.count));
     if (moved) { state.view.offset += moved; dragX = e.offsetX; }
   }
   draw();
 };
 cv.style.touchAction = "pan-y";
 cv.addEventListener("wheel", (e) => { e.preventDefault(); zoom(e.deltaY > 0 ? 1.12 : 0.89); }, { passive: false });
-window.addEventListener("resize", () => { draw(); if (state.scan) renderMonteCarlo(state.scan); });
+window.addEventListener("resize", repaint);
 
 function setMode(simple, fade = false) {
   if (fade) return simple === document.body.classList.contains("simple") ? undefined : crossfade([$("scoreRows"), $("gates"), $("context")], () => setMode(simple));
@@ -547,14 +582,17 @@ $("saveProxy").onclick = () => {
 async function start() {
   $("g7").title = "L-V 07:30–11:30 y 19:00–22:00 (Lima)";
   document.querySelectorAll(".seg").forEach(mountPill);
+  document.querySelectorAll(".logo, #g7").forEach(stage.watch);
   setMode(localStorage.getItem("sniper.mode") !== "tech");
   tick();
   source = await chooseSource();
   $("sourceName").textContent = source ? source.label : "sin conexión";
-  if (!source) { showCached(state.symbol); const r = store.get("sniper.radar"); if (r) { state.radar = r.radar; renderRadar(); } draw(); return; }
+  if (!source) { showCached(state.symbol); const r = store.get("sniper.radar"); if (r) { state.radar = r.radar; renderRadar(); } paint(); return ready(); }
   if (source.name === "proxy") $("journalMsg").textContent = "Cargando el motor (la primera vez tarda unos segundos)…";
   loadCandles();
+  if (source.name === "proxy") ready();   // el motor tarda: la página ya se puede usar mientras carga
   await refreshStatus();
+  ready();
   $("journalMsg").textContent = "";
   if (!state.status) return;   // el motor no cargó: quedan el gráfico y el aviso
   await loadRadar();

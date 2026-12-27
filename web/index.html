@@ -4,9 +4,15 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Crypto Sniper — La Mira</title>
+  <meta name="theme-color" content="#07090b">
+  <script src="look.js"></script>
   <link rel="stylesheet" href="style.css">
 </head>
 <body class="simple">
+  <div id="splash" aria-hidden="true"><div class="sight">
+    <svg viewBox="-50 -50 100 100"><circle r="46" stroke-dasharray="58.3 14" stroke-dashoffset="65.3"/><path d="M0-46v-4M0 46v4M-46 0h-4M46 0h4"/></svg>
+    <svg viewBox="-50 -50 100 100"><circle r="26"/><path d="M0-34v28M0 34V6M-34 0h28M34 0H6"/><circle r="1.5"/></svg>
+  </div></div>
   <header>
     <div class="brand"><span class="logo"></span>CRYPTO SNIPER <small>simulación</small></div>
     <div class="clock">
@@ -77,7 +83,7 @@
           <div id="mcStats" class="stats"></div>
           <div class="grid">
             <figure><canvas id="curve"></canvas><figcaption>Probabilidad acumulada de tocar TP (verde) o SL (rojo), por vela de 15m</figcaption></figure>
-            <figure><canvas id="hist"></canvas><figcaption>Distribución de resultados finales, en R (1 R = lo que arriesgas)</figcaption></figure>
+            <figure><canvas id="hist" tabindex="0" role="img" aria-label="Distribución de resultados. Flechas izquierda y derecha para recorrer las barras." aria-describedby="histNow"></canvas><figcaption>Distribución de resultados finales, en R (1 R = lo que arriesgas) <b id="histNow" role="status"></b></figcaption></figure>
           </div>
         </div>
       </section>
