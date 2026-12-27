@@ -26,7 +26,10 @@
     <section class="panel">
       <div class="toolbar">
         <h3>Radar de volatilidad</h3>
-        <input id="search" list="universe" placeholder="Buscar par…" aria-label="Buscar par" autocomplete="off">
+        <div class="xsearch" id="xsearch">
+          <input id="search" list="universe" placeholder="Buscar par…" aria-label="Buscar par" autocomplete="off" inert>
+          <button id="lens" type="button" aria-label="Abrir el buscador" aria-expanded="false" aria-controls="search"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg></button>
+        </div>
         <datalist id="universe"></datalist>
         <button id="auto">Auto: más volátil libre</button>
       </div>
@@ -58,7 +61,8 @@
       <h2>Detalle del análisis</h2>
       <section class="grid">
         <div class="panel score">
-          <div id="scoreNum">–</div><div class="dim">puntaje / 100 (mínimo 80)</div><div id="verdict"></div><table id="scoreRows"></table>
+          <div id="scoreNum">–</div><div class="dim">puntaje / 100 (mínimo 80)</div>
+          <div id="scoreBar" class="bar" role="meter" aria-label="Puntaje" aria-valuemin="0" aria-valuemax="100"><i></i></div><div id="verdict"></div><table id="scoreRows"></table>
         </div>
         <div class="panel"><h3>Filtros G1–G10</h3><div id="gates"></div></div>
       </section>
@@ -102,6 +106,7 @@
   <script src="config.js"></script>
   <script src="source.js"></script>
   <script src="humanize.js"></script>
+  <script src="motion.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

@@ -14,7 +14,7 @@ const LAYERS = [["ema20", "EMA20", "--blue"], ["ema50", "EMA50", "--violet"], ["
 const state = { scan: null, status: null, tf: "15", symbol: "BTCUSDT", candles: [], view: { count: window.innerWidth < 640 ? 60 : 110, offset: 0 },
   mouse: null, on: Object.fromEntries(LAYERS.map((l) => [l[0], true])), blockUntil: 0, blockReason: "", scanning: false, wanted: undefined,
   registered: new Set(), radar: null };
-let source = null;
+let source = null, fadeTf = false;
 
 const budget = () => Math.max(1, Number($("budget").value) || 200);
 function alertMsg(text) { $("alert").hidden = !text; $("alert").textContent = text || ""; }
@@ -77,12 +77,13 @@ function renderRadar() {
   const list = [...state.radar.top];
   const picked = state.radar.universe.find((p) => p.symbol === state.symbol);
   if (picked && !list.some((p) => p.symbol === picked.symbol)) list.unshift(picked);
-  $("radar").innerHTML = list.map((p) => `<button class="coin ${p.symbol === state.symbol ? "on" : ""}" data-symbol="${esc(p.symbol)}">
+  renderList($("radar"), list.map((p) => ({ key: p.symbol, html: `<button class="coin ${p.symbol === state.symbol ? "on" : ""}" data-symbol="${esc(p.symbol)}">
     <b>${esc(p.symbol.replace("USDT", ""))} <small class="${p.change24h_pct >= 0 ? "up" : "down"}">${p.change24h_pct > 0 ? "+" : ""}${p.change24h_pct}%</small></b>
     <span>rango 24h ${p.range24h_pct}%</span>
     <span class="${p.funding_alert ? "flag" : ""}">funding ${p.fundingRate_pct}%${p.funding_alert ? " ⚠" : ""} · OI ${(p.openInterestValue / 1e6).toFixed(1)} M</span>
-    <span>${p.in_journal ? "● En bitácora" : "○ Listo"}</span></button>`).join("");
-  $("universe").innerHTML = state.radar.universe.map((p) => `<option value="${esc(p.symbol)}">`).join("");
+    <span>${p.in_journal ? "● En bitácora" : "○ Listo"}</span></button>` })));
+  const options = state.radar.universe.map((p) => `<option value="${esc(p.symbol)}">`).join("");
+  if (renderRadar.options !== options) $("universe").innerHTML = renderRadar.options = options;
 }
 function select(symbol) {
   state.symbol = symbol; state.picked = true; state.view.offset = 0; state.scan = null;
@@ -99,11 +100,19 @@ function clearReport(message) {
 }
 
 /* ---------- escaneo ---------- */
+let shown = null;   // último análisis pintado: el mismo no vuelve a entrar
 function show(r) {
   state.scan = r; state.symbol = r.symbol; state.candles = r.candles[state.tf];
   $("symbol").textContent = r.symbol;
   setState(r.validated ? "locked" : "reference", r.validated ? "VALIDADO — LISTO PARA DISPARAR" : "SOLO REFERENCIA");
+  const isNew = shown !== r;
+  shown = r;
   renderReport(r); renderRadar(); draw();
+  if (!isNew) return;
+  enter([$("headline"), ...$("waiting").children, $("next")]);
+  enter($("report").children);
+  for (const id of ["gates", "context"]) enter($(id).children);
+  enter($("scoreRows").rows);
 }
 async function scan(symbol = null) {
   if (!source) return showCached(symbol || state.symbol);
@@ -148,6 +157,9 @@ function renderReport(r) {
   $("next").textContent = "Siguiente hito: " + sum.next;
   $("scoreNum").textContent = r.score;
   $("scoreNum").className = r.score >= 80 ? "up" : "down";
+  $("scoreBar").classList.toggle("pass", r.score >= 80);
+  $("scoreBar").setAttribute("aria-valuenow", r.score);
+  fillBar($("scoreBar"), r.score / 100);
   $("verdict").textContent = r.verdict;
   $("scoreRows").innerHTML = r.score_rows.map((x) => `<tr><td>${esc(x.criterion)}<div class="detail dim">${esc(x.detail)}</div></td><td>${x.points}/${x.max}</td></tr>`).join("");
   const tech = !document.body.classList.contains("simple");
@@ -204,10 +216,10 @@ function renderTicket(r) {
 /* ---------- bitácora, respaldo y sincronización ---------- */
 function renderJournal(trades) {
   const btn = (act, id, label) => `<button data-act="${act}" data-id="${esc(id)}">${label}</button>`;
-  $("journal").innerHTML = !trades.length ? "<p class='dim'>Bitácora vacía. Nada se registra solo.</p>" :
-    trades.map((t) => `<div class="row"><b>#${esc(t.id)} ${esc(t.symbol)}</b><span class="${esc(t.direction)}">${esc(t.direction)}</span>
+  renderList($("journal"), !trades.length ? [{ key: "vacia", html: "<p class='dim'>Bitácora vacía. Nada se registra solo.</p>" }] :
+    trades.map((t) => ({ key: t.symbol + t.date, html: `<div class="row"><b>#${esc(t.id)} ${esc(t.symbol)}</b><span class="${esc(t.direction)}">${esc(t.direction)}</span>
       <span>entrada ${num(t.entry)}</span><span>SL ${num(t.sl)}</span><span>TP ${num(t.tp)}</span><span>${esc(t.status)} ${esc(t.result)} ${t.pnl_usdt ? esc(t.pnl_usdt) + " USDT" : ""}</span>
-      <span>${t.status === "PENDING" ? btn("fill", t.id, "Ejecutada") + " " + btn("cancel", t.id, "Cancelar") : t.status === "OPEN" ? btn("close", t.id, "Cerrar") : ""}</span></div>`).join("");
+      <span>${t.status === "PENDING" ? btn("fill", t.id, "Ejecutada") + " " + btn("cancel", t.id, "Cancelar") : t.status === "OPEN" ? btn("close", t.id, "Cerrar") : ""}</span></div>` })));
 }
 $("journal").onclick = async (ev) => {
   const b = ev.target.closest("button[data-act]");
@@ -276,7 +288,8 @@ function ema(values, n) {
   return values.map((v, i) => (i < n - 1 ? null : i === n - 1 ? e : (e = v * k + e * (1 - k))));
 }
 
-function draw() {
+const draw = () => paint();
+function paint() {
   const [g, W, H] = fit($("chart"));
   const all = state.candles;
   if (!all.length) return;
@@ -398,9 +411,10 @@ async function loadCandles() {
   if (symbol !== state.symbol || tf !== state.tf) return;   // llegó tarde: ya se eligió otra cosa
   const saved = store.get("sniper.candles");
   state.candles = candles || (saved && saved.symbol === symbol && saved.tf === tf ? saved.candles : []);
-  draw();
+  if (fadeTf) { fadeTf = false; crossfade([$("chart")], paint); } else draw();
 }
 document.querySelectorAll("[data-tf]").forEach((b) => (b.onclick = () => {
+  fadeTf = state.tf !== b.dataset.tf;
   state.tf = b.dataset.tf; state.view.offset = 0;
   document.querySelectorAll("[data-tf]").forEach((o) => o.classList.toggle("on", o === b));
   loadCandles();
@@ -434,18 +448,30 @@ cv.style.touchAction = "pan-y";
 cv.addEventListener("wheel", (e) => { e.preventDefault(); zoom(e.deltaY > 0 ? 1.12 : 0.89); }, { passive: false });
 window.addEventListener("resize", () => { draw(); if (state.scan) renderMonteCarlo(state.scan); });
 
-function setMode(simple) {
+function setMode(simple, fade = false) {
+  if (fade) return simple === document.body.classList.contains("simple") ? undefined : crossfade([$("scoreRows"), $("gates"), $("context")], () => setMode(simple));
   document.body.classList.toggle("simple", simple);
   for (const [id, on] of [["modeSimple", simple], ["modeTech", !simple]]) { $(id).classList.toggle("on", on); $(id).setAttribute("aria-pressed", on); }
   localStorage.setItem("sniper.mode", simple ? "simple" : "tech");
   if (state.scan) renderReport(state.scan);
 }
-$("modeSimple").onclick = () => setMode(true);
-$("modeTech").onclick = () => setMode(false);
+$("modeSimple").onclick = () => setMode(true, true);
+$("modeTech").onclick = () => setMode(false, true);
 $("radar").onclick = (e) => { const b = e.target.closest("[data-symbol]"); if (b) select(b.dataset.symbol); };
+function openSearch(open, focus) {
+  $("xsearch").classList.toggle("open", open);
+  $("search").inert = !open;
+  $("lens").setAttribute("aria-expanded", open);
+  $("lens").setAttribute("aria-label", open ? "Cerrar el buscador" : "Abrir el buscador");
+  if (focus) $(open ? "search" : "lens").focus({ preventScroll: true });
+}
+$("lens").onpointerdown = (e) => e.preventDefault();   // el campo no pierde el foco antes del clic
+$("lens").onclick = () => openSearch(!$("xsearch").classList.contains("open"), true);
+$("search").onblur = () => { if (!$("search").value) openSearch(false); };
+$("search").onkeydown = (e) => { if (e.key === "Escape") { $("search").value = ""; openSearch(false, true); } };
 $("search").onchange = () => {
   const q = $("search").value.trim().toUpperCase(), symbol = q.endsWith("USDT") ? q : q + "USDT";
-  if (state.radar?.universe.some((p) => p.symbol === symbol)) { $("search").value = ""; select(symbol); }
+  if (state.radar?.universe.some((p) => p.symbol === symbol)) { $("search").value = ""; openSearch(false); select(symbol); }
   else alertMsg(`${symbol} no está entre los perpetuos cripto con volumen suficiente.`);
 };
 $("auto").onclick = $("scan").onclick = (e) => {

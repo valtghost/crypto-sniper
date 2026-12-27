@@ -1,5 +1,6 @@
 html{color-scheme:dark}
-:root{--bg:#07090b;--panel:#0d1114;--line:#1d252b;--text:#c9d3da;--dim:#66757f;--green:#4ade80;--red:#f87171;--amber:#e3b341;--blue:#60a5fa;--violet:#a78bfa}
+:root{--bg:#07090b;--panel:#0d1114;--line:#1d252b;--text:#c9d3da;--dim:#66757f;--green:#4ade80;--red:#f87171;--amber:#e3b341;--blue:#60a5fa;--violet:#a78bfa;
+  --dur:.2s;--ease:cubic-bezier(.22,1,.36,1)}   /* única duración y curva; solo se animan opacity, transform y translate */
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 ui-monospace,"Cascadia Mono",Consolas,monospace}
 header{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;padding:14px 24px;border-bottom:1px solid var(--line)}
@@ -14,7 +15,7 @@ main{max-width:1200px;margin:0 auto;padding:18px 24px;display:flex;flex-directio
 #report{display:flex;flex-direction:column;gap:16px}#report[hidden],[hidden]{display:none!important}
 h2{margin:8px 0 0;font-size:12px;letter-spacing:.3em;color:var(--dim);text-transform:uppercase}
 h3{margin:0 0 10px;font-size:13px;letter-spacing:.1em;text-transform:uppercase}
-.panel{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:14px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:14px;position:relative}
 .controls{display:flex;gap:16px;align-items:center;flex-wrap:wrap;justify-content:space-between}
 .state{display:flex;align-items:center;gap:10px;font-weight:700;letter-spacing:.12em;color:var(--dim)}
 .state i{width:10px;height:10px;border-radius:50%;background:currentColor}
@@ -99,3 +100,21 @@ body{overflow-wrap:break-word}
   #auto{margin-left:0}
   .gate p,.gate details{margin-left:0}
 }
+
+/* ---------- movimiento ---------- */
+@keyframes rise{from{opacity:0;transform:translate3d(0,6px,0)}}
+.banner{animation:rise var(--dur) var(--ease) backwards}   /* solo al pasar de oculto a visible */
+/* buscador que se despliega desde la lupa */
+.xsearch{position:relative;width:180px;height:34px;overflow:hidden}
+.xsearch input{position:absolute;inset:0;width:100%;padding-left:36px;opacity:0;transform:translate3d(calc(-100% + 34px),0,0);
+  transition:transform var(--dur) var(--ease),opacity var(--dur) var(--ease)}
+.xsearch.open input{opacity:1;transform:none}
+.xsearch button{position:absolute;left:0;top:0;width:34px;height:34px;min-height:0;padding:0;display:grid;place-items:center}
+.xsearch.open button{border-color:transparent}
+.xsearch svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round}
+/* barra del puntaje; la marca señala el mínimo (80) */
+.bar{position:relative;height:6px;margin-top:8px;border-radius:3px;background:var(--line);overflow:hidden}
+.bar i{position:absolute;inset:0;background:var(--red);transform:scaleX(0);transform-origin:0 50%}
+.bar.pass i{background:var(--green)}
+.bar::after{content:"";position:absolute;left:80%;top:0;bottom:0;width:2px;background:var(--text)}
+@media (prefers-reduced-motion:reduce){:root{--dur:.01ms}}
