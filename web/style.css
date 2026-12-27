@@ -137,6 +137,54 @@ button.primary{box-shadow:0 0 14px #4ade8029}button.primary:disabled{box-shadow:
 }
 @media (prefers-reduced-motion:reduce){:root{--dur:.01ms}}
 
+/* ---------- cursor propio ---------- */
+/* La caja va clavada al puntero; lo que crece o se encoge es el dibujo (transform). El hueco oscuro lo separa de cualquier fondo. */
+.cur{position:fixed;left:0;top:0;z-index:99;pointer-events:none;opacity:0;--gap:#07090bb3}
+.cur[data-on]{opacity:1}
+.cur>span{position:absolute;left:0;top:0}
+.cur b{position:absolute;border-radius:50%;transition:transform var(--dur) var(--ease),opacity var(--dur) var(--ease)}
+.cur-ring{left:-11px;top:-11px;width:22px;height:22px;border:1.5px solid var(--green);outline:1px solid var(--gap)}
+.cur-dot{left:-3px;top:-3px;width:6px;height:6px;background:var(--green);outline:1px solid var(--gap)}
+.cur-ticks{left:-12px;top:-12px;width:24px;height:24px}
+.cur-ticks i{position:absolute;left:11px;top:0;width:2px;height:7px;background:var(--green);outline:1px solid var(--gap);transform-origin:1px 12px}
+.cur-ticks i:nth-child(2){transform:rotate(90deg)}.cur-ticks i:nth-child(3){transform:rotate(180deg)}.cur-ticks i:nth-child(4){transform:rotate(270deg)}
+.cur[data-style=halo] .cur-ring{border:0;outline:0;background:radial-gradient(circle,var(--green),transparent 70%);opacity:.35;transform:scale(1.4)}
+.cur[data-style=magnet] .cur-dot{opacity:0}
+.cur[data-over] .cur-ring{transform:scale(1.25)}
+.cur[data-over] .cur-ticks{transform:scale(1.25) rotate(45deg)}
+.cur[data-over][data-style=halo] .cur-ring{transform:scale(1.75)}
+.cur[data-cta] .cur-ring{transform:scale(2.6,2.1)}
+.cur[data-cta] .cur-dot{opacity:1}
+/* sobre texto y zonas densas, un punto */
+.cur[data-small] .cur-ring{transform:scale(0)}.cur[data-small] .cur-ticks{transform:scale(.35)}.cur[data-small] .cur-dot{opacity:1;transform:none}
+.cur[data-small][data-style=halo] .cur-ring{transform:scale(.7)}
+.cur[data-on][data-down] .cur-ring,.cur[data-on][data-down] .cur-ticks{transform:scale(.85)}
+.cur[data-down][data-small] .cur-dot{transform:scale(.85)}
+/* el none se hereda; solo se repite en lo que trae su propio cursor. La lista de excepciones es NATIVE (cursor.js). */
+html[data-cursor],html[data-cursor] :is(button:enabled,summary,label,a,input[type=checkbox],input[type=radio],input[type=range]){cursor:none}
+/* ajustes */
+.corner{display:flex;align-items:center;gap:8px}
+.icon{width:34px;height:34px;padding:0;display:grid;place-items:center}
+.icon svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round}
+fieldset{border:0;margin:0 0 16px;padding:0}legend{padding:0;margin-bottom:8px;color:var(--dim)}
+.choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:6px}
+.choice{position:relative;cursor:pointer}
+.choice input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.choice span{display:block;padding:7px 10px 7px 32px;border:1px solid var(--line);border-radius:4px}
+.choice span::before{content:"";position:absolute;left:11px;top:calc(50% - 6px);width:12px;height:12px;border:1px solid var(--dim);border-radius:50%}
+.choice span::after{content:"";position:absolute;left:14px;top:calc(50% - 3px);width:6px;height:6px;border-radius:50%;background:var(--green);opacity:0;transform:scale(.6);
+  transition:opacity var(--dur) var(--ease),transform var(--dur) var(--ease)}
+.choice input:checked+span{border-color:var(--green)}.choice input:checked+span::after{opacity:1;transform:none}
+.choice input:focus-visible+span,.switch input:focus-visible+i{outline:2px solid var(--green);outline-offset:2px}
+.switch{position:relative;display:flex;align-items:center;gap:10px;cursor:pointer;min-height:34px}
+.switch input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.switch i{position:relative;width:36px;height:20px;border-radius:99px;border:1px solid var(--dim)}
+.switch i::after{content:"";position:absolute;left:3px;top:3px;width:12px;height:12px;border-radius:50%;background:var(--dim);transition:transform var(--dur) var(--ease)}
+.switch input:checked+i{border-color:var(--green)}.switch input:checked+i::after{transform:translate3d(16px,0,0);background:var(--green)}
+.volume{display:flex;align-items:center;gap:12px}.volume input{flex:1;width:auto;padding:0;accent-color:var(--green)}.volume output{min-width:5ch;text-align:right}
+@media not ((hover:hover) and (pointer:fine)){.only-mouse{display:none}}
+@media (prefers-reduced-motion:reduce){.only-mouse{display:none}}
+
 /* ---------- ventanas y avisos ---------- */
 .overlay{position:fixed;inset:0;z-index:50;display:grid;place-items:center;padding:16px}
 .shade{position:absolute;inset:0;background:#000000a6;-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px);touch-action:none}

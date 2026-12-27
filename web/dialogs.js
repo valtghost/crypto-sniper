@@ -4,13 +4,13 @@ const node = (cls, html = "", tag = "div") => { const el = document.createElemen
 
 /* ---------- ventana ---------- */
 // Hoja desde abajo en el móvil, centrada en PC. Se cierra con Escape o pulsando fuera -> null; al aceptar -> fn valor().
-// `html` es de confianza: lo que venga de datos debe llegar escapado.
-function modal({ title, html, ok = "Aceptar", cancel = "Cancelar", value = () => true, ready }) {
+// result: el botón no suena, suena el resultado. `html` es de confianza: lo que venga de datos debe llegar escapado.
+function modal({ title, html, ok = "Aceptar", cancel = "Cancelar", value = () => true, result = false, ready }) {
   return new Promise((resolve) => {
     const back = document.activeElement;
     const box = node("overlay", `<div class="shade"></div><form class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" novalidate>
       <h3 id="sheetTitle">${title}</h3><div class="sheet-body">${html}</div><p class="sheet-error" role="alert"></p>
-      <div class="sheet-foot">${cancel ? `<button type="button" data-close>${cancel}</button>` : ""}<button class="primary" data-sound="result">${ok}</button></div></form>`);
+      <div class="sheet-foot">${cancel ? `<button type="button" data-close>${cancel}</button>` : ""}<button class="primary" ${result ? 'data-sound="result"' : ""}>${ok}</button></div></form>`);
     box.dataset.overlay = "";
     const sheet = box.querySelector("form"), shade = box.firstElementChild;
     // Todo lo de detrás queda inerte: ni foco ni clics. El cursor y los avisos siguen vivos.
@@ -20,7 +20,7 @@ function modal({ title, html, ok = "Aceptar", cancel = "Cancelar", value = () =>
     const phone = matchMedia("(max-width: 640px)").matches, away = { transform: `translate3d(0,${phone ? "100%" : "6px"},0)`, opacity: phone ? 1 : 0 };
     if (!calm()) { shade.animate({ opacity: [0, 1] }, MOVE); sheet.animate([{ ...away, offset: 0 }], MOVE); }
     let closed = false;
-    const close = (result) => {
+    const close = (answer) => {
       if (closed) return;
       closed = true;
       document.removeEventListener("keydown", key, true);
@@ -32,7 +32,7 @@ function modal({ title, html, ok = "Aceptar", cancel = "Cancelar", value = () =>
         shade.animate({ opacity: [1, 0] }, { ...MOVE, fill: "forwards" });
         sheet.animate([away], { ...MOVE, fill: "forwards" }).finished.finally(() => box.remove());
       }
-      resolve(result);
+      resolve(answer);
     };
     const key = (e) => {
       if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); return close(null); }

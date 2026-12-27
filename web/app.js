@@ -18,6 +18,8 @@ let source = null, fadeTf = false;
 
 const budget = () => Math.max(1, Number($("budget").value) || 200);
 function alertMsg(text) { $("alert").hidden = !text; $("alert").textContent = text || ""; }
+// Error de algo que acaba de pedir el usuario: además del aviso, suena.
+function fail(text) { alertMsg(text); sound("alert", 8000); }
 function offline(text) { $("offline").hidden = !text; $("offline").textContent = text || ""; }
 function offlineSince(ts) {
   offline("Datos en caché / sin conexión" + (ts ? ` — guardados hace ${Math.max(1, Math.round((Date.now() - ts) / 60000))} min.` : " — no hay datos guardados todavía.") +
@@ -139,7 +141,7 @@ async function scan(symbol = null) {
     }
   } catch (e) {
     setState("blocked", "ERROR DE ESCANEO");
-    alertMsg(e.message);
+    fail(e.message);
     showCached(symbol || state.symbol);
   } finally {
     state.scanning = false; $("scan").disabled = false;
@@ -210,11 +212,11 @@ function renderTicket(r) {
     cell("Ganancia potencial", `+${k.potential_profit_usdt} USDT`, "up") + cell("Pérdida potencial", `-${k.max_loss_usdt} USDT`, "down") +
     cell("Ganancia/riesgo", esc(k.risk_reward_ratio)) + cell("Temporalidad", `15m · contexto 4H`) +
     `</div><p class="dim">Vigencia de la orden: ${k.expiry_candles_15m} velas de 15m. Cifras sin comisiones ni funding.</p>` +
-    `<button id="register" class="primary" data-magnet><span></span></button> ` +
+    `<button id="register" class="primary" data-magnet data-sound="result"><span></span></button> ` +
     (r.scan_hash ? `<code>firma ${esc(r.scan_hash)} · ts ${r.scan_timestamp}</code>` : `<code>sin firma: el motor solo firma planes validados</code>`);
   $("register").onclick = async () => {
-    try { await source.register(r.scan_id); state.registered.add(r.scan_id); }
-    catch (e) { alertMsg(e.message); }
+    try { await source.register(r.scan_id); state.registered.add(r.scan_id); sound("confirm", 8000); }
+    catch (e) { fail(e.message); }
     refreshStatus(); loadRadar();
   };
   tick();
@@ -223,7 +225,7 @@ function renderTicket(r) {
 /* ---------- bitácora, respaldo y sincronización ---------- */
 function renderJournal(trades) {
   const hold = (act, t, label, done) => `<button class="hold" data-act="${act}" data-id="${esc(t.id)}" data-magnet title="Mantén pulsado para ${label.toLowerCase()}" aria-label="${label} #${esc(t.id)} ${esc(t.symbol)} (mantener pulsado)">${holdHtml(label, done)}</button>`;
-  const btn = (act, id, label) => `<button data-act="${act}" data-id="${esc(id)}" data-magnet><span>${label}</span></button>`;
+  const btn = (act, id, label) => `<button data-act="${act}" data-id="${esc(id)}" data-magnet ${act === "fill" ? 'data-sound="result"' : ""}><span>${label}</span></button>`;
   renderList($("journal"), !trades.length ? [{ key: "vacia", html: "<p class='dim'>Bitácora vacía. Nada se registra solo.</p>" }] :
     trades.map((t) => ({ key: t.symbol + t.date, html: `<div class="row">${t.deletable ? `<span class="grip" title="Arrastra a la papelera" aria-hidden="true">⠿</span>` : ""}<b>#${esc(t.id)} ${esc(t.symbol)}</b><span class="${esc(t.direction)}">${esc(t.direction)}</span>
       <span>entrada ${num(t.entry)}</span><span>SL ${num(t.sl)}</span><span>TP ${num(t.tp)}</span><span>${esc(t.status)} ${esc(t.result)} ${t.pnl_usdt ? esc(t.pnl_usdt) + " USDT" : ""}</span>
@@ -234,11 +236,11 @@ $("journal").onclick = async (ev) => {
   if (!b || !source) return;
   let exit;
   if (b.dataset.act === "close") {
-    exit = await modal({ title: "Cerrar operación", ok: "Cerrar operación", value: (f) => f.querySelector("input").value,
+    exit = await modal({ title: "Cerrar operación", ok: "Cerrar operación", result: true, value: (f) => f.querySelector("input").value,
       html: `<label>Precio de salida (simulado)<input type="number" inputmode="decimal" step="any" min="0.000000000001" required autocomplete="off" data-error="Escribe un precio mayor que 0."></label>` });
     if (!exit) return;
   }
-  try { await source.trade(b.dataset.act, Number(b.dataset.id), exit); } catch (e) { alertMsg(e.message); }
+  try { await source.trade(b.dataset.act, Number(b.dataset.id), exit); sound("confirm", 8000); } catch (e) { fail(e.message); }
   refreshStatus(); loadRadar();
 };
 // Cancelar una PENDING y eliminar una fila: siempre tras mantener pulsado (o arrastrar a la papelera). La regla la comprueba el motor.
@@ -248,23 +250,23 @@ async function applyHold(btn, byKey = true) {
   busy++;
   try {
     const res = await source.trade(act, Number(id));
-    btn.dataset.state = "done";
+    btn.dataset.state = "done"; sound("confirm", 8000);
     await new Promise((r) => setTimeout(r, 350));   // da tiempo a leer «Eliminado»
     if (act === "delete") { shatter(row, () => row.remove()); offerUndo(res.trade, byKey); }
-  } catch (e) { delete btn.dataset.state; alertMsg(e.message); }
+  } catch (e) { delete btn.dataset.state; fail(e.message); }
   busy--; refreshStatus(); loadRadar();
 }
 async function dropRow(row) {
   const btn = row.querySelector("[data-act=delete]");
   if (!btn || !source) return;
   busy++;
-  try { const res = await source.trade("delete", Number(btn.dataset.id)); row.remove(); offerUndo(res.trade); }
-  catch (e) { alertMsg(e.message); }
+  try { const res = await source.trade("delete", Number(btn.dataset.id)); row.remove(); offerUndo(res.trade); sound("confirm", 8000); }
+  catch (e) { fail(e.message); }
   busy--; refreshStatus(); loadRadar();
 }
 function offerUndo(trade, focus) {
   const btn = toast(`#${trade.id} ${trade.symbol} eliminada`, "Deshacer", async () => {
-    try { await source.restore(trade); } catch (e) { alertMsg("No se pudo deshacer: " + e.message); }
+    try { await source.restore(trade); sound("confirm", 8000); } catch (e) { fail("No se pudo deshacer: " + e.message); }
     refreshStatus(); loadRadar();
   });
   if (focus) btn.focus();
@@ -273,7 +275,7 @@ $("journal").addEventListener("hold", (e) => applyHold(e.target, e.detail.byKey)
 $("journal").addEventListener("holdtip", (e) => journalMsg(e.target.title + " (1,5 s)."));
 $("journal").addEventListener("holdask", async (e) => {
   const b = e.target, text = b.dataset.act === "delete" ? "Eliminar" : "Cancelar";
-  if (await modal({ title: `${text} operación`, html: `<p>¿${text} la operación #${esc(b.dataset.id)}?</p>`, ok: text, cancel: "Volver" })) applyHold(b);
+  if (await modal({ title: `${text} operación`, html: `<p>¿${text} la operación #${esc(b.dataset.id)}?</p>`, ok: text, cancel: "Volver", result: true })) applyHold(b);
 });
 $("journal").addEventListener("pointerdown", (e) => {
   const grip = e.target.closest(".grip"), row = grip?.closest(".row");
@@ -283,9 +285,9 @@ const journalMsg = (t) => ($("journalMsg").textContent = t);
 async function importData(data) {
   try {
     const res = await source.importJournal(data);
-    journalMsg(`Importado: ${res.added} nuevas, ${res.updated} actualizadas.`);
+    journalMsg(`Importado: ${res.added} nuevas, ${res.updated} actualizadas.`); sound("confirm", 8000);
     refreshStatus(); loadRadar();
-  } catch (e) { journalMsg("No se importó: " + e.message); }
+  } catch (e) { journalMsg("No se importó: " + e.message); sound("alert", 8000); }
 }
 const toB64 = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const fromB64 = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
@@ -319,7 +321,7 @@ async function readBackupLink() {
   if (!location.hash.startsWith("#backup=") || !source) return;
   const payload = location.hash.slice(8);
   history.replaceState(null, "", location.pathname + location.search);
-  if (!await modal({ title: "Enlace de respaldo", html: "<p>¿Fusionar la bitácora de este enlace de respaldo con la de este dispositivo?</p>", ok: "Fusionar" })) return;
+  if (!await modal({ title: "Enlace de respaldo", html: "<p>¿Fusionar la bitácora de este enlace de respaldo con la de este dispositivo?</p>", ok: "Fusionar", result: true })) return;
   try { await importData(JSON.parse(new TextDecoder().decode(await pipe(fromB64(payload), new DecompressionStream("gzip"))))); }
   catch { journalMsg("El enlace de respaldo está dañado."); }
 }
@@ -525,7 +527,7 @@ $("search").onkeydown = (e) => { if (e.key === "Escape") { $("search").value = "
 $("search").onchange = () => {
   const q = $("search").value.trim().toUpperCase(), symbol = q.endsWith("USDT") ? q : q + "USDT";
   if (state.radar?.universe.some((p) => p.symbol === symbol)) { $("search").value = ""; openSearch(false); select(symbol); }
-  else alertMsg(`${symbol} no está entre los perpetuos cripto con volumen suficiente.`);
+  else fail(`${symbol} no está entre los perpetuos cripto con volumen suficiente.`);
 };
 $("auto").onclick = $("scan").onclick = (e) => {
   alertMsg("");
@@ -537,7 +539,7 @@ $("budget").onchange = () => { localStorage.setItem("sniper.budget", budget()); 
 $("proxy").value = localStorage.getItem("sniper.proxy") || "";
 $("saveProxy").onclick = () => {
   const v = $("proxy").value.trim();
-  if (v && !/^(https:\/\/|http:\/\/(127\.0\.0\.1|localhost))/.test(v)) return alertMsg("La URL del proxy debe empezar por https://");
+  if (v && !/^(https:\/\/|http:\/\/(127\.0\.0\.1|localhost))/.test(v)) return fail("La URL del proxy debe empezar por https://");
   localStorage.setItem("sniper.proxy", v);
   location.reload();
 };

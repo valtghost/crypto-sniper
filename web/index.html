@@ -14,8 +14,11 @@
       <span id="g7" class="pill">G7 …</span>
       <span id="g7next" class="dim"></span>
     </div>
-    <div class="seg" id="mode" data-magnet="group" role="group" aria-label="Nivel de detalle">
+    <div class="corner">
+    <button id="settings" class="icon" type="button" aria-label="Ajustes" title="Ajustes" data-magnet><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 4.5h7M12.5 4.5h2M1.5 11.5h2M7.5 11.5h7"/><circle cx="10.5" cy="4.5" r="2"/><circle cx="5.5" cy="11.5" r="2"/></svg></button>
+    <div class="seg" id="mode" data-sound="nav" data-magnet="group" role="group" aria-label="Nivel de detalle">
       <button id="modeSimple" class="on" aria-pressed="true"><span data-mag>Simple</span></button><button id="modeTech" aria-pressed="false"><span data-mag>Técnico</span></button>
+    </div>
     </div>
   </header>
 
@@ -50,7 +53,7 @@
     <section class="panel scope">
       <div class="toolbar">
         <strong id="symbol">BTCUSDT</strong>
-        <span class="seg" id="tf" data-magnet="group" role="group" aria-label="Temporalidad"><button data-tf="15" class="on" aria-pressed="true"><span data-mag>15m</span></button><button data-tf="240" aria-pressed="false"><span data-mag>4H</span></button></span>
+        <span class="seg" id="tf" data-sound="nav" data-magnet="group" role="group" aria-label="Temporalidad"><button data-tf="15" class="on" aria-pressed="true"><span data-mag>15m</span></button><button data-tf="240" aria-pressed="false"><span data-mag>4H</span></button></span>
         <span class="toggles" id="toggles"></span>
       </div>
       <canvas id="chart" aria-label="Gráfico de velas"></canvas>
@@ -108,6 +111,9 @@
   <script src="humanize.js"></script>
   <script src="motion.js"></script>
   <script src="dialogs.js"></script>
+  <script src="cursor.js"></script>
+  <script src="sounds.js"></script>
   <script src="app.js"></script>
+  <script src="settings.js"></script>
 </body>
 </html>
