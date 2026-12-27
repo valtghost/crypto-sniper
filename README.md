@@ -26,13 +26,19 @@ HUD oscuro con estética de mira telescópica, sin dependencias de frontend (HTM
 python web/server.py     # http://127.0.0.1:8765
 ```
 
-- Radar de volatilidad y selector de cripto con buscador.
-- Resumen «¿Qué falta esperar?» en lenguaje simple, con modo Simple/Técnico.
+- **Tres zonas en PC:** radar con buscador y «Auto: más volátil libre» a la izquierda, centro con pestañas (`Mira`, `Análisis y Monte Carlo`, `Bitácora`)
+  y ficha de tiro fija a la derecha. En el móvil se apilan en ese orden, con los niveles y las pestañas fijos abajo.
+- **HUD de SL/TP siempre visible:** entrada, stop, objetivo, R:R y ganancia o pérdida para tu presupuesto. Si el motor no arma un plan, muestra un
+  «SL/TP teórico de referencia» (precio actual, 1,2 × ATR y 1:2.5 a favor de la tendencia 4H): no está firmado, no se puede registrar y no entra en el
+  puntaje. Con la tendencia 4H en rango no propone dirección.
+- Resumen «¿Qué falta esperar?» en lenguaje simple, medidor de paciencia (reloj de Lima y filtros listos) y modo Simple/Técnico.
 - Gráfico 15m/4H con mira, zoom y capas activables (EMA, FVG, OTE, liquidez, entrada, SL, TP).
-- Puntaje, filtros G1-G10, Monte Carlo y ficha de tiro.
+- Puntaje, filtros G1-G10, contexto, Monte Carlo y «¿Qué pasaría si…?» (otro presupuesto u otro retroceso, hipotético).
+- **Disciplina, aparte de la bitácora:** práctica con velas sintéticas y veredictos del motor real, aviso opcional al acercarse a la zona OTE/FVG en la
+  ventana de Lima (con la página abierta), tarjeta para compartir sin niveles ni importes e historial de los últimos 60 escaneos en este navegador.
 - Bitácora manual con exportar/importar JSON y enlace de respaldo. Solo se pueden borrar (y deshacer) las señales canceladas, caducadas o
   invalidadas con más de 24 h: los resultados reales y lo reciente cuentan para el enfriamiento y el límite de señales, y no se tocan.
-- Ajustes: tema claro u oscuro (neón o mate), cursor propio y sonidos sintetizados. Se guardan en el navegador.
+- Ajustes: tema claro u oscuro (neón o mate), cursor propio, sonidos sintetizados y guiños de 64 bits (su sonido viene apagado). Se guardan en el navegador.
 - Animaciones solo con `opacity`, `transform` y `translate`; con «reducir movimiento» se quitan, y en táctil no hay imán, lupa ni cursor propio.
 
 ### Publicarla (acceso desde el móvil)
@@ -54,7 +60,7 @@ navegador (motor Python en Pyodide)  ->  proxy (Cloudflare Worker)  ->  APIs pú
 | `RATE_LIMIT_PER_MIN` | peticiones por IP y minuto | 180 |
 | `BYBIT_BASE` | dominio de la API de Bybit | `https://api.bybit.com` |
 
-Ninguna es secreta: no hay API keys.
+Ninguna es secreta: no hay API keys. Dos listados que casi no cambian se guardan 1 h: `instruments-info` de Bybit (para no agotar su cuota) y el índice de DefiLlama.
 
 **Fuentes y fallback:** proxy configurado, si no el servidor local, y si ninguno responde, datos en caché con aviso y registro bloqueado.
 El servidor MCP usa stdio y un navegador no puede conectarse a él; el servidor local usa esos mismos módulos.
@@ -84,6 +90,9 @@ El servidor MCP usa stdio y un navegador no puede conectarse a él; el servidor 
 web/                               interfaz web (servidor local, frontend y arranque del motor en el navegador)
   look.js motion.js dialogs.js     tema, movimiento, ventanas y borrado
   cursor.js sounds.js settings.js  cursor propio, sonidos y ajustes
+  layout.js hud.js                 pestañas, HUD de SL/TP y ficha
+  discipline.js practice.js eggs.js  paciencia, historial, avisos, tarjeta, práctica y guiños
+  scenarios.json                   velas de práctica (se regeneran con python tests/test_scenarios.py --write)
 tests/                             pruebas sin dependencias
 proxy/                             Cloudflare Worker y ejecutor local
 tools/build_static.py              genera la web estática en dist/
@@ -106,7 +115,7 @@ python .claude/skills/crypto-sniper/scripts/sniper_engine.py --mock-valid
 python .claude/skills/crypto-sniper/scripts/calibrate_oi.py
 ```
 
-Pruebas de la interfaz y de la regla de borrado (no tocan la bitácora real):
+Pruebas de la interfaz, la referencia teórica, la práctica y la regla de borrado (no tocan la bitácora real):
 
 ```bash
 node --test tests/*.test.js
