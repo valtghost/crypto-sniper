@@ -32,12 +32,13 @@ function sessionLocal() {   // respaldo del reloj G7 cuando no hay motor: misma 
   return weekday && ((m >= 450 && m < 690) || (m >= 1140 && m < 1320));
 }
 function tick() {
-  $("clock").textContent = lima().toISOString().slice(11, 19);
+  const put = (el, text) => { if (el.textContent !== text) el.textContent = text; };   // solo lo que cambia
+  put($("clock"), lima().toISOString().slice(11, 19));
   const session = state.status?.session, open = sessionLocal();
-  $("g7").textContent = open ? "G7 VENTANA ACTIVA" : "G7 EN ESPERA";
-  $("g7").className = "pill " + (open ? "ok" : "wait");
-  $("g7").title = "L-V 07:30–11:30 y 19:00–22:00 (Lima)";
-  $("g7next").textContent = !open && session?.next_window ? "próxima: " + session.next_window.text.split(" (en")[0] : "";
+  put($("g7"), open ? "G7 VENTANA ACTIVA" : "G7 EN ESPERA");
+  const g7 = "pill " + (open ? "ok" : "wait");
+  if ($("g7").className !== g7) $("g7").className = g7;
+  put($("g7next"), !open && session?.next_window ? "próxima: " + session.next_window.text.split(" (en")[0] : "");
   const left = Math.ceil((state.blockUntil - Date.now()) / 1000);
   if (left > 0) alertMsg(`PROTECCIÓN ACTIVA — ${state.blockReason} Desbloqueo en ${hhmmss(left)}`);
   else if (state.blockUntil) { state.blockUntil = 0; alertMsg(""); refreshStatus(); }
@@ -45,9 +46,10 @@ function tick() {
   if (!btn || !r) return;
   const expired = r.scan_timestamp && Date.now() / 1000 - r.scan_timestamp > (state.status?.rules.hash_max_age_min || 30) * 60;
   const done = state.registered.has(r.scan_id);
-  btn.disabled = !r.validated || r.stale || !source || !state.status || left > 0 || expired || done;
-  btn.textContent = done ? "Registrado como PENDING" : left > 0 ? `Bloqueado ${hhmmss(left)}` :
-    !r.validated ? "Registro deshabilitado (no validado)" : r.stale || expired ? "Datos antiguos: vuelve a escanear" : "Registrar en bitácora";
+  const off = !r.validated || r.stale || !source || !state.status || left > 0 || expired || done;
+  if (btn.disabled !== off) btn.disabled = off;
+  put(btn.firstElementChild, done ? "Registrado como PENDING" : left > 0 ? `Bloqueado ${hhmmss(left)}` :
+    !r.validated ? "Registro deshabilitado (no validado)" : r.stale || expired ? "Datos antiguos: vuelve a escanear" : "Registrar en bitácora");
 }
 async function refreshStatus() {
   if (!source) return;
@@ -77,7 +79,7 @@ function renderRadar() {
   const list = [...state.radar.top];
   const picked = state.radar.universe.find((p) => p.symbol === state.symbol);
   if (picked && !list.some((p) => p.symbol === picked.symbol)) list.unshift(picked);
-  renderList($("radar"), list.map((p) => ({ key: p.symbol, html: `<button class="coin ${p.symbol === state.symbol ? "on" : ""}" data-symbol="${esc(p.symbol)}">
+  renderList($("radar"), list.map((p) => ({ key: p.symbol, html: `<button class="coin ${p.symbol === state.symbol ? "on" : ""}" aria-pressed="${p.symbol === state.symbol}" data-magnet data-symbol="${esc(p.symbol)}">
     <b>${esc(p.symbol.replace("USDT", ""))} <small class="${p.change24h_pct >= 0 ? "up" : "down"}">${p.change24h_pct > 0 ? "+" : ""}${p.change24h_pct}%</small></b>
     <span>rango 24h ${p.range24h_pct}%</span>
     <span class="${p.funding_alert ? "flag" : ""}">funding ${p.fundingRate_pct}%${p.funding_alert ? " ⚠" : ""} · OI ${(p.openInterestValue / 1e6).toFixed(1)} M</span>
@@ -191,7 +193,7 @@ function renderTicket(r) {
   box.className = "panel ticket " + (r.validated ? "valid" : "ref");
   const stamp = `<div class="stamp ${r.validated ? "up" : ""}">${r.validated ? "◎ OBJETIVO VALIDADO" : "SOLO REFERENCIA — NO EJECUTAR"}${r.stale ? " · DATOS EN CACHÉ" : ""}</div>`;
   if (!planOk(r)) {
-    box.innerHTML = stamp + `<p>Sin plan para ${esc(r.symbol)}: ${esc(p.reason || (k && k.rejection_reason) || "no hay confluencia")}.</p><button id="register" disabled></button>`;
+    box.innerHTML = stamp + `<p>Sin plan para ${esc(r.symbol)}: ${esc(p.reason || (k && k.rejection_reason) || "no hay confluencia")}.</p><button id="register" data-magnet disabled><span></span></button>`;
     return tick();
   }
   const cell = (t, v, cls = "") => `<div><span class="dim">${t}</span><b class="${cls}">${v}</b></div>`;
@@ -203,7 +205,7 @@ function renderTicket(r) {
     cell("Ganancia potencial", `+${k.potential_profit_usdt} USDT`, "up") + cell("Pérdida potencial", `-${k.max_loss_usdt} USDT`, "down") +
     cell("Ganancia/riesgo", esc(k.risk_reward_ratio)) + cell("Temporalidad", `15m · contexto 4H`) +
     `</div><p class="dim">Vigencia de la orden: ${k.expiry_candles_15m} velas de 15m. Cifras sin comisiones ni funding.</p>` +
-    `<button id="register" class="primary"></button> ` +
+    `<button id="register" class="primary" data-magnet><span></span></button> ` +
     (r.scan_hash ? `<code>firma ${esc(r.scan_hash)} · ts ${r.scan_timestamp}</code>` : `<code>sin firma: el motor solo firma planes validados</code>`);
   $("register").onclick = async () => {
     try { await source.register(r.scan_id); state.registered.add(r.scan_id); }
@@ -215,7 +217,7 @@ function renderTicket(r) {
 
 /* ---------- bitácora, respaldo y sincronización ---------- */
 function renderJournal(trades) {
-  const btn = (act, id, label) => `<button data-act="${act}" data-id="${esc(id)}">${label}</button>`;
+  const btn = (act, id, label) => `<button data-act="${act}" data-id="${esc(id)}" data-magnet><span>${label}</span></button>`;
   renderList($("journal"), !trades.length ? [{ key: "vacia", html: "<p class='dim'>Bitácora vacía. Nada se registra solo.</p>" }] :
     trades.map((t) => ({ key: t.symbol + t.date, html: `<div class="row"><b>#${esc(t.id)} ${esc(t.symbol)}</b><span class="${esc(t.direction)}">${esc(t.direction)}</span>
       <span>entrada ${num(t.entry)}</span><span>SL ${num(t.sl)}</span><span>TP ${num(t.tp)}</span><span>${esc(t.status)} ${esc(t.result)} ${t.pnl_usdt ? esc(t.pnl_usdt) + " USDT" : ""}</span>
@@ -416,12 +418,12 @@ async function loadCandles() {
 document.querySelectorAll("[data-tf]").forEach((b) => (b.onclick = () => {
   fadeTf = state.tf !== b.dataset.tf;
   state.tf = b.dataset.tf; state.view.offset = 0;
-  document.querySelectorAll("[data-tf]").forEach((o) => o.classList.toggle("on", o === b));
+  pickSeg($("tf"), b);
   loadCandles();
 }));
 for (const [key, label, color] of LAYERS) {
   const b = document.createElement("button");
-  b.textContent = label; b.className = "on"; b.style.setProperty("--c", `var(${color})`); b.setAttribute("aria-pressed", "true");
+  b.innerHTML = `<span>${label}</span>`; b.className = "on"; b.dataset.magnet = ""; b.style.setProperty("--c", `var(${color})`); b.setAttribute("aria-pressed", "true");
   b.onclick = () => { state.on[key] = !state.on[key]; b.classList.toggle("on"); b.setAttribute("aria-pressed", state.on[key]); draw(); };
   $("toggles").appendChild(b);
 }
@@ -451,7 +453,7 @@ window.addEventListener("resize", () => { draw(); if (state.scan) renderMonteCar
 function setMode(simple, fade = false) {
   if (fade) return simple === document.body.classList.contains("simple") ? undefined : crossfade([$("scoreRows"), $("gates"), $("context")], () => setMode(simple));
   document.body.classList.toggle("simple", simple);
-  for (const [id, on] of [["modeSimple", simple], ["modeTech", !simple]]) { $(id).classList.toggle("on", on); $(id).setAttribute("aria-pressed", on); }
+  pickSeg($("mode"), $(simple ? "modeSimple" : "modeTech"));
   localStorage.setItem("sniper.mode", simple ? "simple" : "tech");
   if (state.scan) renderReport(state.scan);
 }
@@ -490,6 +492,8 @@ $("saveProxy").onclick = () => {
 };
 
 async function start() {
+  $("g7").title = "L-V 07:30–11:30 y 19:00–22:00 (Lima)";
+  document.querySelectorAll(".seg").forEach(mountPill);
   setMode(localStorage.getItem("sniper.mode") !== "tech");
   tick();
   source = await chooseSource();

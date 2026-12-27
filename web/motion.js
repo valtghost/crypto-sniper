@@ -73,3 +73,134 @@ function fillBar(bar, value) {
   i.style.transform = to;
   if (!calm() && from !== to) i.animate({ transform: [from, to] }, { ...MOVE, duration: MOVE.duration * 2 });
 }
+
+/* ---------- pastilla deslizante ---------- */
+// Fotogramas de `from` a `to` ({ left, width }), relativos a `to`. El borde delantero va por delante: se estira a mitad de camino.
+function slideFrames(from, to) {
+  const at = (left, width) => `translate3d(${(left - to.left).toFixed(2)}px,0,0) scaleX(${(width / to.width).toFixed(4)})`;
+  const mix = (a, b, k) => a + (b - a) * k, right = to.left >= from.left;
+  const left = mix(from.left, to.left, right ? 0.35 : 0.85), end = mix(from.left + from.width, to.left + to.width, right ? 0.85 : 0.35);
+  return [{ transform: at(from.left, from.width) }, { transform: at(left, end - left), offset: 0.4 }, { transform: at(to.left, to.width) }];
+}
+// Fondo único detrás de los botones de un .seg. Va al botón .on; al cambiar de tamaño se recoloca sin animar.
+const pills = new Map();   // .seg -> { pill, box }
+function placePill(seg, animate = true) {
+  const s = pills.get(seg), on = seg.querySelector("button.on");
+  if (!s || !on || !seg.offsetWidth) return;
+  const o = seg.getBoundingClientRect(), r = on.getBoundingClientRect();
+  const next = { left: r.left - o.left, top: r.top - o.top, width: r.width, height: r.height };
+  if (s.box && Object.keys(next).every((k) => Math.abs(next[k] - s.box[k]) < 0.1)) return;
+  let from = s.box;
+  if (s.pill.getAnimations().length) { const p = s.pill.getBoundingClientRect(); from = { left: p.left - o.left, width: p.width }; }   // a medio camino: sigue desde ahí
+  s.pill.getAnimations().forEach((a) => a.cancel());
+  s.pill.style.cssText = `left:${next.left}px;top:${next.top}px;width:${next.width}px;height:${next.height}px`;
+  s.box = next;
+  if (animate && from && !calm()) s.pill.animate(slideFrames(from, next), MOVE);
+}
+function mountPill(seg) {
+  const pill = document.createElement("i");
+  pill.className = "seg-pill"; pill.setAttribute("aria-hidden", "true");
+  seg.append(pill);
+  pills.set(seg, { pill, box: null });
+  new ResizeObserver(() => { if (!pill.getAnimations().length) placePill(seg, false); }).observe(seg);
+  magnify(seg);
+}
+// Marca el botón elegido de un control segmentado y lleva la pastilla hasta él.
+function pickSeg(seg, chosen) {
+  for (const b of seg.querySelectorAll("button")) {
+    b.classList.toggle("on", b === chosen);
+    b.setAttribute("aria-pressed", b === chosen);
+  }
+  placePill(seg);
+}
+
+/* ---------- lupa tipo dock ---------- */
+const mouseOnly = matchMedia("(hover: hover) and (pointer: fine)");
+function magnify(bar, max = 0.2, sigma = 40) {
+  let items = [], x = 0, frame = 0;
+  const apply = () => {
+    frame = 0;
+    for (const { el, center } of items) el.style.transform = `scale(${(1 + max * Math.exp(-((x - center) ** 2) / (2 * sigma * sigma))).toFixed(3)})`;
+  };
+  bar.addEventListener("pointermove", (e) => {
+    if (e.pointerType !== "mouse" || !mouseOnly.matches || calm()) return;
+    if (!items.length) items = [...bar.querySelectorAll("[data-mag]")].map((el) => {
+      const r = el.parentElement.getBoundingClientRect();
+      return { el, center: r.left + r.width / 2 };
+    });
+    x = e.clientX;
+    frame ||= requestAnimationFrame(apply);
+  }, { passive: true });
+  bar.addEventListener("pointerleave", () => {
+    cancelAnimationFrame(frame); frame = 0;
+    for (const { el } of items) el.style.transform = "";
+    items = [];
+  });
+}
+
+/* ---------- imán ---------- */
+// [data-magnet] se acerca al cursor hasta 8 px (a menos de 150) y su contenido hasta 14. --magnet-strength lo atenúa en zonas densas.
+// Un solo listener y un cálculo por fotograma; las posiciones se miden solo cuando algo se movió, nunca en cada fotograma.
+const magnet = (() => {
+  const RADIUS = 150, PULL = 8, INNER = 14, STEP = 32;   // STEP: entre dos destinos, la transición sigue sola en el compositor
+  const on = new Set();
+  let items = [], dirty = true, paused = false, moved = 0, frame = 0, scrolling = 0, px = null, py = 0;
+  const release = (el, instant) => {
+    el.style.setProperty("--magnet-t", instant ? "0s" : "var(--dur)");
+    el.style.removeProperty("--magnet-xy"); el.style.removeProperty("--magnet-inner-xy");
+    on.delete(el);
+  };
+  const releaseAll = (instant) => { for (const el of [...on]) release(el, instant); };
+  const measure = () => {
+    dirty = false;
+    for (const el of on) if (!el.isConnected) on.delete(el);
+    items = document.querySelector("[data-overlay]") ? [] : [...document.querySelectorAll("[data-magnet]")].map((el) => {
+      const r = el.getBoundingClientRect(), cs = getComputedStyle(el), k = parseFloat(cs.getPropertyValue("--magnet-strength"));
+      const [tx = 0, ty = 0] = cs.translate === "none" ? [] : cs.translate.split(" ").map(parseFloat);   // sin contar lo ya desplazado
+      return { el, k: Number.isFinite(k) ? k : 1, l: r.left - tx, t: r.top - ty, r: r.right - tx, b: r.bottom - ty };
+    }).filter((it) => it.r > it.l && it.b > -RADIUS && it.t < innerHeight + RADIUS);
+    const live = new Set(items.map((it) => it.el));
+    for (const el of on) if (!live.has(el)) release(el);
+  };
+  const tick = (now) => {
+    frame = 0;
+    if (paused || px == null) return releaseAll(paused);
+    if (now - moved < STEP) { frame = requestAnimationFrame(tick); return; }
+    moved = now;
+    if (dirty) measure();
+    for (const { el, k, l, t, r, b } of items) {
+      const d = Math.hypot(Math.max(l - px, 0, px - r), Math.max(t - py, 0, py - b));
+      if (el.disabled || d >= RADIUS) { if (on.has(el)) release(el); continue; }
+      let s = 1 - d / RADIUS; s = s * s * (3 - 2 * s);
+      const vx = px - (l + r) / 2, vy = py - (t + b) / 2, len = Math.hypot(vx, vy) || 1;
+      const f = (k * s * Math.min(1, len / 40)) / len;   // se atenúa al llegar al centro: no tiembla
+      if (!on.has(el)) { el.style.removeProperty("--magnet-t"); on.add(el); }
+      el.style.setProperty("--magnet-xy", `${(vx * f * PULL).toFixed(2)}px ${(vy * f * PULL).toFixed(2)}px`);
+      el.style.setProperty("--magnet-inner-xy", `${(vx * f * (INNER - PULL)).toFixed(2)}px ${(vy * f * (INNER - PULL)).toFixed(2)}px`);
+    }
+  };
+  const schedule = () => { if (!frame && !scrolling && px != null) frame = requestAnimationFrame(tick); };
+  const leave = () => { px = null; releaseAll(); };
+  const invalidate = () => { dirty = true; schedule(); };
+  addEventListener("pointermove", (e) => {
+    if (e.pointerType !== "mouse" || !mouseOnly.matches || calm()) { if (px != null) leave(); return; }
+    px = e.clientX; py = e.clientY; schedule();
+  }, { passive: true });
+  addEventListener("scroll", () => {   // al desplazarse vuelven a su sitio; se retoma al parar
+    dirty = true;
+    if (px == null) return;
+    if (!scrolling) { cancelAnimationFrame(frame); frame = 0; releaseAll(); }
+    clearTimeout(scrolling);
+    scrolling = setTimeout(() => { scrolling = 0; schedule(); }, 120);
+  }, { passive: true, capture: true });
+  addEventListener("resize", invalidate);
+  addEventListener("blur", leave);
+  document.addEventListener("pointerout", (e) => { if (!e.relatedTarget) leave(); });
+  // Un texto que cambia (el reloj) no cuenta; si mueve algo de sitio, lo ve el ResizeObserver.
+  const isEl = (n) => n.nodeType === 1;
+  new MutationObserver((list) => { if (list.some((m) => m.type === "attributes" || [...m.addedNodes, ...m.removedNodes].some(isEl))) invalidate(); })
+    .observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "disabled", "hidden", "open"] });
+  const ro = new ResizeObserver(invalidate);
+  document.querySelectorAll("header, header > *, main > *, .toolbar > *").forEach((el) => ro.observe(el));
+  return { pause(yes) { paused = yes; if (yes) releaseAll(true); else invalidate(); } };
+})();

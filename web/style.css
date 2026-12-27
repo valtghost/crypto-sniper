@@ -31,7 +31,6 @@ button:disabled{opacity:.4;cursor:not-allowed}
 button.primary{border-color:var(--green);color:var(--green);padding:10px 22px;letter-spacing:.08em;text-transform:uppercase}
 .alert{border:1px solid var(--red);color:var(--red);border-radius:6px;padding:10px 14px}
 .toolbar{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
-.seg button.on{background:var(--line)}
 .toggles{display:flex;gap:6px;flex-wrap:wrap;margin-left:auto}
 .toggles button{font-size:12px;padding:2px 8px;color:var(--dim)}
 .toggles button.on{color:var(--c);border-color:var(--c)}
@@ -57,14 +56,14 @@ code{font-size:11px;color:var(--dim);word-break:break-all}
 footer{text-align:center;color:var(--dim);font-size:12px;padding:20px}
 
 /* radar, resumen, semáforo, modo simple y móvil */
-header .seg button.on{background:var(--line)}
-.seg{display:inline-flex}
+.seg{display:inline-flex;position:relative;isolation:isolate}
+.seg-pill{position:absolute;z-index:-1;border-radius:4px;background:var(--line);transform-origin:0 50%;pointer-events:none}
 .banner{border:1px solid var(--red);color:var(--red);border-radius:6px;padding:10px 14px}
 .banner.warn{border-color:var(--amber);color:var(--amber)}
 .toolbar h3{margin:0}
 .toolbar input{width:160px}.toolbar input.wide{width:min(420px,100%)}
 #auto{margin-left:auto}
-.radar{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(150px,1fr);gap:8px;overflow-x:auto;padding-bottom:6px}
+.radar{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(150px,1fr);gap:8px;overflow:auto hidden;padding:6px;margin:-6px -6px 0}   /* 6 px: hueco para el imán */
 .coin{text-align:left;padding:8px 10px;line-height:1.35}
 .coin b{display:block}.coin span{display:block;font-size:11px;color:var(--dim)}
 .coin .up{color:var(--green)}.coin .down{color:var(--red)}.coin .flag{color:var(--amber)}
@@ -117,4 +116,23 @@ body{overflow-wrap:break-word}
 .bar i{position:absolute;inset:0;background:var(--red);transform:scaleX(0);transform-origin:0 50%}
 .bar.pass i{background:var(--green)}
 .bar::after{content:"";position:absolute;left:80%;top:0;bottom:0;width:2px;background:var(--text)}
+/* foco visible con teclado y brillo fijo del botón principal */
+:focus-visible{outline:2px solid var(--green);outline-offset:2px}
+.xsearch :focus-visible{outline-offset:-2px}
+button.primary{box-shadow:0 0 14px #4ade8029}button.primary:disabled{box-shadow:none}
+/* imán: usa translate, así no pisa ningún transform. En reposo no crea capas. */
+@property --magnet-xy{syntax:"*";inherits:false}
+@property --magnet-inner-xy{syntax:"*";inherits:false}
+[data-magnet]{translate:var(--magnet-xy,none);transition:translate var(--magnet-t,var(--dur)) var(--ease)}
+[data-magnet]>*{--magnet-inner-xy:inherit}
+[data-magnet]:not([data-magnet=group])>*{display:inline-block;translate:var(--magnet-inner-xy,none);transition:translate var(--magnet-t,var(--dur)) var(--ease)}
+.coin[data-magnet]>*{display:block}
+[data-mag]{display:inline-block;translate:var(--magnet-inner-xy,none);transition:transform var(--dur) var(--ease),translate var(--magnet-t,var(--dur)) var(--ease)}
+[data-magnet=group]>button{--magnet-inner-xy:inherit}[data-magnet=group]>button>[data-mag]{--magnet-inner-xy:inherit}
+.coin{--magnet-strength:.5}.toggles{--magnet-strength:.4}.journal .row{--magnet-strength:.3}
+/* al pasar por una fila, las demás se atenúan */
+.gate,.journal .row,#scoreRows tr{transition:opacity var(--dur) var(--ease)}
+@media (hover:hover){
+  #gates:has(>.gate:hover)>.gate:not(:hover),#journal:has(>.row:hover)>.row:not(:hover),#scoreRows:has(tr:hover) tr:not(:hover){opacity:.6}
+}
 @media (prefers-reduced-motion:reduce){:root{--dur:.01ms}}
