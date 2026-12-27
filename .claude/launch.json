@@ -1,0 +1,6 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "sniper-web", "runtimeExecutable": "python", "runtimeArgs": ["web/server.py"], "port": 8765 }
+  ]
+}

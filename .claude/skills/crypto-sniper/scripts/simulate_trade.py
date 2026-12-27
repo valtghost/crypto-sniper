@@ -47,7 +47,7 @@ def simulate(candles, entry, sl, tp, horizon=96, runs=10000, block=8, seed=7):
 
     rng = random.Random(seed)
     counts = {"TP": 0, "SL": 0, "NONE": 0}
-    tp_times = []
+    tp_times, sl_times, finals = [], [], []
     for _ in range(runs):
         price, path = entry, []
         while len(path) < horizon:
@@ -61,6 +61,10 @@ def simulate(candles, entry, sl, tp, horizon=96, runs=10000, block=8, seed=7):
         counts[res] += 1
         if res == "TP":
             tp_times.append(n_c)
+        elif res == "SL":
+            sl_times.append(n_c)
+        finals.append(abs(tp - entry) / abs(entry - sl) if res == "TP" else -1.0 if res == "SL"
+                      else (price - entry) / abs(entry - sl) * (1 if long else -1))
 
     # Replay histórico con las mismas distancias porcentuales
     sl_pct, tp_pct = (sl - entry) / entry, (tp - entry) / entry
@@ -76,7 +80,17 @@ def simulate(candles, entry, sl, tp, horizon=96, runs=10000, block=8, seed=7):
     p_tp, p_sl = counts["TP"] / runs, counts["SL"] / runs
     ev_r = p_tp * rr - p_sl
     breakeven = 1 / (1 + rr)
+    # Datos solo para visualizar (no intervienen en la esperanza): curva acumulada TP/SL e histograma del resultado en R.
+    curve = [{"candle": n, "tp_pct": round(sum(t <= n for t in tp_times) / runs * 100, 2),
+              "sl_pct": round(sum(t <= n for t in sl_times) / runs * 100, 2)} for n in range(0, horizon + 1, 4)]
+    lo_r, hi_r, nbins = -1.0, max(rr, 1.0), 24
+    width = (hi_r - lo_r) / nbins
+    bins = [0] * nbins
+    for v in finals:
+        bins[min(nbins - 1, max(0, int((v - lo_r) / width)))] += 1
+    histogram = [{"r_from": round(lo_r + i * width, 2), "r_to": round(lo_r + (i + 1) * width, 2), "count": c} for i, c in enumerate(bins)]
     return {
+        "curve": curve, "histogram": histogram,
         "direction": "LONG" if long else "SHORT",
         "rr": round(rr, 2), "horizon_candles": horizon, "runs": runs,
         "monte_carlo": {"prob_tp_pct": round(p_tp * 100, 1), "prob_sl_pct": round(p_sl * 100, 1),

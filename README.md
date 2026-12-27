@@ -18,6 +18,21 @@ Motor determinista de análisis de futuros cripto en Python. Escanea Bybit, elig
 - **Bitácora con controles anti-trampa:** estados PENDING/OPEN/CLOSED, enfriamiento de 24 h tras pérdidas, caducidad de señales y firma HMAC para que un puntaje no pueda inventarse.
 - **Integración con IA:** skill para Claude Code y servidor MCP (stdio JSON-RPC) para Gemini CLI con las mismas funciones.
 
+## Interfaz web: «La Mira»
+
+HUD oscuro con estética de mira telescópica, sin dependencias de frontend (HTML, CSS y canvas propios):
+
+```bash
+python web/server.py     # http://127.0.0.1:8765
+```
+
+- Gráfico 15m/4H con mira, zoom y capas activables (EMA, FVG, OTE, liquidez, entrada, SL, TP).
+- Reloj de Lima y estado de la ventana operativa.
+- Escaneo de un clic, puntaje, filtros G1-G10, curva e histograma Monte Carlo y ficha de tiro.
+- Bitácora manual: solo se registra un plan validado, y la firma se verifica en el servidor.
+
+El servidor escucha únicamente en tu máquina y usa el mismo motor de Python que el agente.
+
 ## Estructura
 
 ```
@@ -34,6 +49,7 @@ Motor determinista de análisis de futuros cripto en Python. Escanea Bybit, elig
     trade_journal.py       bitácora y enfriamiento
     chart_generator.py     gráficos 15m y 4H sincronizados
 .gemini/extensions/bybit-sniper/   servidor MCP para Gemini CLI
+web/                               interfaz web local (server.py, index.html, app.js, style.css)
 macro_events.json          eventos macro extra opcionales
 calibration.json           última calibración de OI/market cap
 ```
