@@ -11,6 +11,7 @@ import trade_journal as tj
 
 SCANS = {}  # scan_id -> resultado del motor; el navegador nunca envía niveles ni puntaje al registrar
 _STATUS_RANK = {"PENDING": 0, "OPEN": 1, "CLOSED": 2}
+_NOT_TRADED = ("CANCELLED", "EXPIRED", "INVALIDATED")
 
 
 def check_budget(value):
@@ -45,7 +46,7 @@ def protections(budget):
 def status(budget):
     budget = check_budget(budget)
     return {"session": se.classify_session(), "protections": protections(budget),
-            "trades": tj.list_trades()[::-1][:30], "stats": tj.stats(),
+            "trades": [{**r, "deletable": deletable(r)} for r in tj.list_trades()[::-1][:30]], "stats": tj.stats(),
             "rules": {"min_score": cfg.MIN_SCORE, "min_rr": cfg.MIN_RR, "default_budget": cfg.DEFAULT_BUDGET_USDT,
                       "hash_max_age_min": cfg.SCAN_HASH_MAX_AGE_MIN}}
 
@@ -87,7 +88,45 @@ def register(scan_id):
                          scan_ts=r["scan_timestamp"], session_status=r["session_status"])
 
 
+def deletable(r):
+    """Solo se borra lo que nunca se operó y ya no cuenta para nada: CLOSED + CANCELLED/EXPIRED/INVALIDATED con más de 24 h.
+    Borrar un resultado real evadiría el enfriamiento, y borrar algo reciente, el límite de señales en 24 h."""
+    date = tj._parse(r["date"])
+    return (r["status"] == "CLOSED" and r["result"] in _NOT_TRADED
+            and date is not None and tj._now() - date > timedelta(hours=24))
+
+
+def delete_trade(trade_id):
+    rows = tj._read()
+    r = tj._find(rows, trade_id)
+    if not r:
+        return {"error": f"No existe la operación {trade_id}."}
+    if not deletable(r):
+        return {"error": "Solo se pueden borrar señales canceladas, caducadas o invalidadas con más de 24 h."}
+    tj._write([x for x in rows if x is not r])
+    return {"deleted": True, "trade": r}
+
+
+def restore_trade(raw):
+    """Deshace un borrado. Acepta solo filas que cumplen la misma regla: no sirve para añadir resultados ni señales."""
+    if not isinstance(raw, dict):
+        raise ValueError("Fila no válida.")
+    r = _clean_row(raw)
+    if not deletable(r):
+        return {"error": "Esa fila no se puede restaurar."}
+    rows = tj._read()
+    if any((x["symbol"], x["date"]) == (r["symbol"], r["date"]) for x in rows):
+        return {"error": "Esa operación ya está en la bitácora."}
+    used = {int(x["id"]) for x in rows}
+    if not r["id"].isdigit() or int(r["id"]) in used:   # su número ya lo tiene otra
+        r["id"] = max(used, default=0) + 1
+    tj._write(sorted(rows + [r], key=lambda x: x["date"]))
+    return {"restored": True, "trade": r}
+
+
 def trade(action, trade_id, exit_price=None):
+    if action == "delete":
+        return delete_trade(int(trade_id))
     if action == "close":
         price = float(exit_price or 0)
         if not price > 0:

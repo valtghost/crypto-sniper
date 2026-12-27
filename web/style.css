@@ -136,3 +136,61 @@ button.primary{box-shadow:0 0 14px #4ade8029}button.primary:disabled{box-shadow:
   #gates:has(>.gate:hover)>.gate:not(:hover),#journal:has(>.row:hover)>.row:not(:hover),#scoreRows:has(tr:hover) tr:not(:hover){opacity:.6}
 }
 @media (prefers-reduced-motion:reduce){:root{--dur:.01ms}}
+
+/* ---------- ventanas y avisos ---------- */
+.overlay{position:fixed;inset:0;z-index:50;display:grid;place-items:center;padding:16px}
+.shade{position:absolute;inset:0;background:#000000a6;-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px);touch-action:none}
+.sheet{position:relative;width:min(440px,100%);max-height:calc(100dvh - 32px);overflow:auto;overscroll-behavior:contain;margin:0;padding:18px;
+  background:var(--panel);border:1px solid var(--line);border-radius:8px}
+.sheet h3{margin-bottom:12px}.sheet p{margin:0 0 10px}
+.sheet input:not([type=checkbox],[type=radio],[type=range]){width:100%;margin-top:4px;padding:9px 10px}
+.sheet-error{color:var(--red)}.sheet .sheet-error:empty{display:none}
+.sheet-foot{display:flex;justify-content:flex-end;gap:10px;margin-top:16px}
+.sheet-foot button{padding:9px 18px}
+.toast{position:fixed;left:16px;right:16px;bottom:calc(20px + env(safe-area-inset-bottom));z-index:55;width:fit-content;max-width:calc(100% - 32px);margin:0 auto;
+  display:flex;align-items:center;gap:16px;padding:10px 12px 10px 16px;background:var(--panel);border:1px solid var(--line);border-radius:6px;box-shadow:0 8px 24px #00000066}
+.toast button{border-color:var(--green);color:var(--green)}
+@media (max-width:640px){
+  .overlay{place-items:end stretch;padding:0}
+  .sheet{width:100%;border-width:1px 0 0;border-radius:14px 14px 0 0;padding-bottom:calc(18px + env(safe-area-inset-bottom))}
+  .sheet-foot button{flex:1}
+}
+/* mantener pulsado: el relleno avanza, y al soltar antes de tiempo retrocede */
+.hold{position:relative;overflow:hidden;touch-action:manipulation;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.hold:hover:not(:disabled){border-color:var(--red)}
+.hold.hold>*{position:relative}
+.hold.hold>.hold-fill{position:absolute;inset:0;translate:none;background:var(--red);opacity:.35;transform:scaleX(0);transform-origin:0 50%;transition:transform var(--dur) var(--ease)}
+.hold[data-state]>.hold-fill{transform:none;transition:transform 1.5s cubic-bezier(.45,.05,.55,.95)}
+.hold.hold>.hold-done{position:absolute;inset:0;display:grid;place-items:center;translate:none;background:var(--red);color:var(--bg);opacity:0;transition:opacity var(--dur) var(--ease)}
+.hold[data-state=done]>.hold-done{opacity:1}
+/* polvo */
+.ashes{position:fixed;inset:0;z-index:40;overflow:hidden;contain:strict;pointer-events:none}
+@keyframes ashRow{to{transform:translate3d(100%,0,0)}}
+@keyframes ashHold{to{transform:translate3d(-100%,0,0)}}
+.ash-row{position:absolute;overflow:hidden;-webkit-mask-image:linear-gradient(90deg,transparent,#000 var(--edge));mask-image:linear-gradient(90deg,transparent,#000 var(--edge));animation:ashRow .52s linear both}
+.ash-row>div{box-sizing:border-box;padding-left:var(--edge);animation:ashHold .52s linear both}
+@keyframes ash{0%{opacity:0}18%{opacity:1}50%{opacity:.7}100%{opacity:0;transform:translate3d(var(--x),var(--y),0) rotate(var(--turn)) scale(var(--grow))}}
+.ash{position:absolute;animation:ash .7s cubic-bezier(.35,.1,.5,1) both}
+/* arrastrar a la papelera */
+.grip{cursor:grab;color:var(--dim);touch-action:none;padding:4px 2px;line-height:1;user-select:none}
+html[data-dragging],html[data-dragging] *{cursor:grabbing!important}
+.drag-ghost{position:fixed;left:0;top:0;z-index:60;pointer-events:none;padding:6px 12px;background:var(--panel);border:1px solid var(--green);border-radius:4px;white-space:nowrap}
+.can{position:fixed;left:calc(50% - 44px);bottom:calc(84px + env(safe-area-inset-bottom));z-index:58;width:88px;height:88px;border-radius:16px;background:var(--panel);
+  box-shadow:inset 0 0 0 1px var(--red),0 10px 28px #00000066;opacity:0;transform:translate3d(0,24px,0) scale(.85);transition:transform var(--dur) var(--ease),opacity var(--dur) var(--ease)}
+.can::after{content:"";position:absolute;inset:-12px}   /* se acierta sin apuntar */
+.can::before{content:"";position:absolute;inset:0;border-radius:inherit;background:var(--red);opacity:0;transition:opacity var(--dur) var(--ease)}
+.can[data-on]{opacity:1;transform:none}
+.can[data-on]:is([data-over],[data-full]){transform:scale(1.14)}
+.can:is([data-over],[data-full])::before{opacity:.18}
+.can-lid,.can-bin{position:absolute;left:50%;background:var(--red)}
+.can-lid{top:24px;width:36px;height:5px;margin-left:-18px;border-radius:5px;transform-origin:0 100%;transition:transform var(--dur) var(--ease)}
+.can-lid::before{content:"";position:absolute;left:11px;bottom:100%;width:14px;height:4px;border-radius:4px 4px 0 0;background:inherit}
+.can:is([data-over],[data-full]) .can-lid{transform:translate3d(-2px,-4px,0) rotate(-38deg)}
+.can-bin{top:33px;width:28px;height:31px;margin-left:-14px;border-radius:2px 2px 8px 8px}
+.can-bin::before{content:"";position:absolute;inset:6px 7px 7px;border:solid var(--panel);border-width:0 3px}
+@keyframes swallow{0%{opacity:0;transform:translate3d(0,-68px,0) rotate(6deg)}25%,80%{opacity:1}100%{opacity:0;transform:translate3d(0,4px,0) scale(.2)}}
+.can-paper{position:absolute;left:30px;top:22px;width:28px;height:20px;border-radius:4px;background:var(--text);animation:swallow .42s cubic-bezier(.5,0,.75,.4) both}
+@media (prefers-reduced-motion:reduce){   /* el 1,5 s se mantiene: es la confirmación; el relleno aparece en vez de avanzar */
+  .hold.hold>.hold-fill{transform:none;opacity:0;transition:none}
+  .hold[data-state]>.hold-fill{opacity:.35;transition:opacity 1.5s linear}
+}

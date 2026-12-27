@@ -51,9 +51,14 @@ function tick() {
   put(btn.firstElementChild, done ? "Registrado como PENDING" : left > 0 ? `Bloqueado ${hhmmss(left)}` :
     !r.validated ? "Registro deshabilitado (no validado)" : r.stale || expired ? "Datos antiguos: vuelve a escanear" : "Registrar en bitácora");
 }
+let asked = 0, busy = 0;   // busy: hay una fila borrándose; la lista no se repinta hasta que termine
 async function refreshStatus() {
-  if (!source) return;
-  try { state.status = await source.status(budget()); } catch (e) { alertMsg("No se pudo leer la bitácora: " + e.message); return; }
+  if (!source || busy) return;
+  const turn = ++asked;
+  let status;
+  try { status = await source.status(budget()); } catch (e) { if (turn === asked) alertMsg("No se pudo leer la bitácora: " + e.message); return; }
+  if (turn !== asked || busy) return;   // respuesta anterior a un cambio más reciente
+  state.status = status;
   const { protections, trades, stats } = state.status;
   state.blockUntil = protections.blocks.length ? Date.now() + Math.max(...protections.blocks.map((b) => b.seconds)) * 1000 : 0;
   state.blockReason = protections.blocks.map((b) => b.reason).join(" ");
@@ -217,20 +222,63 @@ function renderTicket(r) {
 
 /* ---------- bitácora, respaldo y sincronización ---------- */
 function renderJournal(trades) {
+  const hold = (act, t, label, done) => `<button class="hold" data-act="${act}" data-id="${esc(t.id)}" data-magnet title="Mantén pulsado para ${label.toLowerCase()}" aria-label="${label} #${esc(t.id)} ${esc(t.symbol)} (mantener pulsado)">${holdHtml(label, done)}</button>`;
   const btn = (act, id, label) => `<button data-act="${act}" data-id="${esc(id)}" data-magnet><span>${label}</span></button>`;
   renderList($("journal"), !trades.length ? [{ key: "vacia", html: "<p class='dim'>Bitácora vacía. Nada se registra solo.</p>" }] :
-    trades.map((t) => ({ key: t.symbol + t.date, html: `<div class="row"><b>#${esc(t.id)} ${esc(t.symbol)}</b><span class="${esc(t.direction)}">${esc(t.direction)}</span>
+    trades.map((t) => ({ key: t.symbol + t.date, html: `<div class="row">${t.deletable ? `<span class="grip" title="Arrastra a la papelera" aria-hidden="true">⠿</span>` : ""}<b>#${esc(t.id)} ${esc(t.symbol)}</b><span class="${esc(t.direction)}">${esc(t.direction)}</span>
       <span>entrada ${num(t.entry)}</span><span>SL ${num(t.sl)}</span><span>TP ${num(t.tp)}</span><span>${esc(t.status)} ${esc(t.result)} ${t.pnl_usdt ? esc(t.pnl_usdt) + " USDT" : ""}</span>
-      <span>${t.status === "PENDING" ? btn("fill", t.id, "Ejecutada") + " " + btn("cancel", t.id, "Cancelar") : t.status === "OPEN" ? btn("close", t.id, "Cerrar") : ""}</span></div>` })));
+      <span>${t.status === "PENDING" ? btn("fill", t.id, "Ejecutada") + " " + hold("cancel", t, "Cancelar", "Cancelada") : t.status === "OPEN" ? btn("close", t.id, "Cerrar") : t.deletable ? hold("delete", t, "Eliminar", "Eliminado") : ""}</span></div>` })));
 }
 $("journal").onclick = async (ev) => {
-  const b = ev.target.closest("button[data-act]");
+  const b = ev.target.closest("button[data-act]:not(.hold)");
   if (!b || !source) return;
   let exit;
-  if (b.dataset.act === "close") { exit = prompt("Precio de salida (simulado):"); if (!exit) return; }
+  if (b.dataset.act === "close") {
+    exit = await modal({ title: "Cerrar operación", ok: "Cerrar operación", value: (f) => f.querySelector("input").value,
+      html: `<label>Precio de salida (simulado)<input type="number" inputmode="decimal" step="any" min="0.000000000001" required autocomplete="off" data-error="Escribe un precio mayor que 0."></label>` });
+    if (!exit) return;
+  }
   try { await source.trade(b.dataset.act, Number(b.dataset.id), exit); } catch (e) { alertMsg(e.message); }
   refreshStatus(); loadRadar();
 };
+// Cancelar una PENDING y eliminar una fila: siempre tras mantener pulsado (o arrastrar a la papelera). La regla la comprueba el motor.
+async function applyHold(btn, byKey = true) {
+  const { act, id } = btn.dataset, row = btn.closest(".row");
+  if (!source) return delete btn.dataset.state;
+  busy++;
+  try {
+    const res = await source.trade(act, Number(id));
+    btn.dataset.state = "done";
+    await new Promise((r) => setTimeout(r, 350));   // da tiempo a leer «Eliminado»
+    if (act === "delete") { shatter(row, () => row.remove()); offerUndo(res.trade, byKey); }
+  } catch (e) { delete btn.dataset.state; alertMsg(e.message); }
+  busy--; refreshStatus(); loadRadar();
+}
+async function dropRow(row) {
+  const btn = row.querySelector("[data-act=delete]");
+  if (!btn || !source) return;
+  busy++;
+  try { const res = await source.trade("delete", Number(btn.dataset.id)); row.remove(); offerUndo(res.trade); }
+  catch (e) { alertMsg(e.message); }
+  busy--; refreshStatus(); loadRadar();
+}
+function offerUndo(trade, focus) {
+  const btn = toast(`#${trade.id} ${trade.symbol} eliminada`, "Deshacer", async () => {
+    try { await source.restore(trade); } catch (e) { alertMsg("No se pudo deshacer: " + e.message); }
+    refreshStatus(); loadRadar();
+  });
+  if (focus) btn.focus();
+}
+$("journal").addEventListener("hold", (e) => applyHold(e.target, e.detail.byKey));
+$("journal").addEventListener("holdtip", (e) => journalMsg(e.target.title + " (1,5 s)."));
+$("journal").addEventListener("holdask", async (e) => {
+  const b = e.target, text = b.dataset.act === "delete" ? "Eliminar" : "Cancelar";
+  if (await modal({ title: `${text} operación`, html: `<p>¿${text} la operación #${esc(b.dataset.id)}?</p>`, ok: text, cancel: "Volver" })) applyHold(b);
+});
+$("journal").addEventListener("pointerdown", (e) => {
+  const grip = e.target.closest(".grip"), row = grip?.closest(".row");
+  if (row) dragToTrash(e, row.querySelector("b").textContent, () => dropRow(row));
+});
 const journalMsg = (t) => ($("journalMsg").textContent = t);
 async function importData(data) {
   try {
@@ -262,13 +310,16 @@ $("backup").onclick = async () => {   // los datos van en el fragmento (#), que 
   const data = new TextEncoder().encode(JSON.stringify(await source.exportJournal()));
   const link = location.href.split("#")[0] + "#backup=" + toB64(await pipe(data, new CompressionStream("gzip")));
   try { await navigator.clipboard.writeText(link); journalMsg("Enlace copiado. Ábrelo en el otro dispositivo."); }
-  catch { prompt("Copia este enlace:", link); }
+  catch {
+    modal({ title: "Enlace de respaldo", html: `<label>Copia este enlace<input readonly value="${esc(link)}"></label>`, ok: "Listo", cancel: "",
+      ready: (f) => { const i = f.querySelector("input"); i.onfocus = () => i.select(); } });
+  }
 };
 async function readBackupLink() {
   if (!location.hash.startsWith("#backup=") || !source) return;
   const payload = location.hash.slice(8);
   history.replaceState(null, "", location.pathname + location.search);
-  if (!confirm("¿Fusionar la bitácora de este enlace de respaldo con la de este dispositivo?")) return;
+  if (!await modal({ title: "Enlace de respaldo", html: "<p>¿Fusionar la bitácora de este enlace de respaldo con la de este dispositivo?</p>", ok: "Fusionar" })) return;
   try { await importData(JSON.parse(new TextDecoder().decode(await pipe(fromB64(payload), new DecompressionStream("gzip"))))); }
   catch { journalMsg("El enlace de respaldo está dañado."); }
 }

@@ -22,6 +22,7 @@ function localSource() {
     scan: (budget, symbol) => post("api/scan", { budget, symbol }),
     register: (scan_id) => post("api/register", { scan_id }),
     trade: (action, id, exit) => post("api/trade", { action, id, exit }),
+    restore: (row) => post("api/restore", { row }),
     exportJournal: () => fetchJson("api/journal"),
     importJournal: (data) => post("api/journal", data),
   };
@@ -67,6 +68,7 @@ function proxySource(url) {
     scan: (budget, symbol) => call("scan", { budget, symbol }),
     register: (scan_id) => call("register", { scan_id }),
     trade: (action, id, exit) => call("trade", { action, id, exit }),
+    restore: (row) => call("restore", { row }),
     exportJournal: () => call("export"),
     importJournal: (data) => call("import", { data }),
   };

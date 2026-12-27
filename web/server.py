@@ -20,7 +20,7 @@ sys.path.insert(0, os.path.join(ROOT, ".claude", "skills", "crypto-sniper", "scr
 import engine_api as api  # noqa: E402
 import scanner_bybit as sb  # noqa: E402
 
-FILES = ("index.html", "style.css", "app.js", "source.js", "humanize.js", "motion.js", "config.js", "engine-worker.js")
+FILES = ("index.html", "style.css", "app.js", "source.js", "humanize.js", "motion.js", "dialogs.js", "config.js", "engine-worker.js")
 TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css"}
 CSP = ("default-src 'self'; script-src 'self' https://cdn.jsdelivr.net https://unpkg.com 'wasm-unsafe-eval'; worker-src 'self'; "
        "style-src 'self' 'unsafe-inline'; connect-src 'self' https: http://127.0.0.1:* http://localhost:*")
@@ -85,6 +85,7 @@ class Handler(BaseHTTPRequestHandler):
         routes = {"/api/scan": lambda: api.scan(body.get("budget"), body.get("symbol")),
                   "/api/register": lambda: api.register(body.get("scan_id")),
                   "/api/trade": lambda: api.trade(body.get("action"), body.get("id"), body.get("exit")),
+                  "/api/restore": lambda: api.restore_trade(body.get("row")),
                   "/api/journal": lambda: api.import_journal(body)}
         fn = routes.get(urlparse(self.path).path)
         if not fn:

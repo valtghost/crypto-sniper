@@ -128,6 +128,7 @@ def handle(request):
                "scan": lambda: api.scan(args.get("budget"), args.get("symbol")),
                "register": lambda: api.register(args.get("scan_id")),
                "trade": lambda: api.trade(args.get("action"), args.get("id"), args.get("exit")),
+               "restore": lambda: api.restore_trade(args.get("row")),
                "export": api.export_journal, "import": lambda: api.import_journal(args.get("data"))}
         result = ops[op]()
     except Exception as exc:  # noqa: BLE001
