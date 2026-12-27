@@ -20,8 +20,9 @@ sys.path.insert(0, os.path.join(ROOT, ".claude", "skills", "crypto-sniper", "scr
 import engine_api as api  # noqa: E402
 import scanner_bybit as sb  # noqa: E402
 
-FILES = ("index.html", "style.css", "app.js", "source.js", "humanize.js", "look.js", "motion.js", "dialogs.js", "cursor.js", "sounds.js", "settings.js", "config.js", "engine-worker.js")
-TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css"}
+FILES = ("index.html", "style.css", "app.js", "source.js", "humanize.js", "look.js", "motion.js", "dialogs.js", "cursor.js", "sounds.js", "settings.js",
+         "layout.js", "hud.js", "practice.js", "discipline.js", "eggs.js", "scenarios.json", "config.js", "engine-worker.js")
+TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json"}
 CSP = ("default-src 'self'; script-src 'self' https://cdn.jsdelivr.net https://unpkg.com 'wasm-unsafe-eval'; worker-src 'self'; "
        "style-src 'self' 'unsafe-inline'; connect-src 'self' https: http://127.0.0.1:* http://localhost:*")
 LOCK = threading.Lock()   # un escaneo o una escritura de bitácora a la vez
@@ -69,6 +70,7 @@ class Handler(BaseHTTPRequestHandler):
                   "/api/status": lambda: api.status(q.get("budget")),
                   "/api/radar": api.radar,
                   "/api/journal": api.export_journal,
+                  "/api/whatif": lambda: api.what_if(q.get("scan_id"), q.get("budget"), q.get("level")),
                   "/api/candles": lambda: candles(q.get("symbol", "BTCUSDT"), q.get("tf", "15"))}
         if u.path in routes:
             return self._run(routes[u.path])

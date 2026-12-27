@@ -126,6 +126,7 @@ def handle(request):
     try:
         ops = {"init": lambda: {"ok": True}, "status": lambda: api.status(args.get("budget")), "radar": api.radar,
                "scan": lambda: api.scan(args.get("budget"), args.get("symbol")),
+               "whatif": lambda: api.what_if(args.get("scan_id"), args.get("budget"), args.get("level")),
                "register": lambda: api.register(args.get("scan_id")),
                "trade": lambda: api.trade(args.get("action"), args.get("id"), args.get("exit")),
                "restore": lambda: api.restore_trade(args.get("row")),

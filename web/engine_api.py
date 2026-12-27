@@ -5,6 +5,7 @@ import uuid
 from datetime import timedelta
 
 import config as cfg
+import risk_calculator as rc
 import scanner_bybit as sb
 import sniper_engine as se
 import trade_journal as tj
@@ -63,12 +64,69 @@ def radar(limit=12):
     return {"top": pairs[:limit], "universe": pairs}
 
 
+def _figures(risk, entry, tp):
+    """Solo cifras: sin aprobación, sin firma y sin nada que sirva para registrar."""
+    return {"available": True, "direction": risk["direction"], "entry": entry, "sl": risk["sl_used"], "tp": tp, "rr": risk["rr_value"],
+            "gain_usdt": risk["potential_profit_usdt"], "loss_usdt": risk["max_loss_usdt"], "position_usdt": risk["position_size_usdt"],
+            "margin_usdt": risk["margin_used_usdt"], "leverage": risk["recommended_leverage"]}
+
+
+def reference(a, budget):
+    """SL/TP teórico cuando el motor no arma un plan: precio actual, SL en el piso ATR y TP en el R:R mínimo, a favor de la tendencia 4H.
+    Es orientativo: no entra en puntaje, gates, Monte Carlo ni registro. Sin tendencia clara no hay dirección, y no se inventa."""
+    out = {"available": False, "direction": None}
+    side = {"BULLISH": 1, "BEARISH": -1}.get(a.get("trend_4h"))
+    if not side:
+        return {**out, "reason": "La tendencia 4H no es clara: no hay dirección que sugerir."}
+    entry, atr = a.get("current_price"), a.get("atr_15m")
+    if not entry or not atr:
+        return {**out, "reason": "Falta el precio o el ATR."}
+    gap = cfg.ATR_SL_FLOOR * atr
+    tp = round(entry + side * cfg.MIN_RR * gap, 8)
+    risk = rc.calculate_sniper_risk(budget, entry, entry - side * gap, tp, atr=atr, price=entry)
+    if "error" in risk:
+        return {**out, "reason": risk["error"]}
+    return _figures(risk, entry, tp)
+
+
+def what_if(scan_id, budget, level=None):
+    """Hipótesis sobre un escaneo ya hecho: otro presupuesto u otro retroceso del impulso. Solo cálculo: no toca el escaneo ni la bitácora."""
+    budget, r = check_budget(budget), SCANS.get(scan_id)
+    if not r:
+        raise ValueError("Ese escaneo ya no está disponible. Vuelve a escanear.")
+    a, plan, fib = r["analysis"], r["plan"], r["analysis"]["fibonacci_15m_40candles"]
+    side = {"BULLISH": 1, "BEARISH": -1}.get(a["trend_4h"])
+    if not side:
+        raise ValueError("Sin tendencia 4H clara no hay dirección con la que calcular.")
+    if not fib["last_impulse"].startswith(a["trend_4h"]):
+        raise ValueError("El último impulso va contra la tendencia 4H: no hay retroceso que medir.")
+    hi, lo, atr = fib["swing_high"], fib["swing_low"], a["atr_15m"]
+    if level in (None, "") and plan.get("available"):
+        entry = plan["entry"]
+    else:
+        level = float(level or 0.618)
+        if not 0.3 <= level <= 0.95:
+            raise ValueError("Retroceso fuera de rango (0,30 a 0,95).")
+        entry = round(hi - (hi - lo) * level if side > 0 else lo + (hi - lo) * level, 8)
+    sl = plan["sl"] if plan.get("available") else (lo if side > 0 else hi)
+    floor = entry - side * cfg.ATR_SL_FLOOR * atr
+    sl = min(sl, floor) if side > 0 else max(sl, floor)   # si la entrada baja más que el SL, el SL baja con ella
+    tp = plan["tp"] if plan.get("available") else (hi if side > 0 else lo)
+    risk = rc.calculate_sniper_risk(budget, entry, sl, tp, atr=atr, price=a["current_price"])
+    if "error" in risk or risk["direction"] != ("LONG" if side > 0 else "SHORT"):
+        raise ValueError(risk.get("error") or "Con esa entrada el objetivo ya quedó atrás.")
+    return {**_figures(risk, entry, tp), "hypothetical": True, "level": round((hi - entry if side > 0 else entry - lo) / (hi - lo), 3),
+            "budget_usdt": budget, "meets_min_rr": risk["rr_value"] >= cfg.MIN_RR}
+
+
 def scan(budget, symbol=None):
     budget = check_budget(budget)
     res = se.evaluate(check_symbol(symbol) if symbol else None, budget)
     if res.get("blocked") or res.get("error"):
         return {"blocked": True, "message": res.get("message") or res.get("error"), "symbol": res.get("symbol") or symbol}
     res["candles"] = {tf: sb.get_klines(res["symbol"], tf, 200) for tf in ("15", "240")}
+    if not (res["plan"].get("available") and (res["risk"] or {}).get("direction")):
+        res["reference"] = reference(res["analysis"], budget)
     res["scan_id"] = uuid.uuid4().hex
     SCANS[res["scan_id"]] = res
     while len(SCANS) > 20:
