@@ -59,3 +59,18 @@ test("CoinGecko con 429 o 5xx: última respuesta buena o vacío controlado, nunc
     assert.equal((await get(route))[2], "degraded");
   } finally { globalThis.fetch = real; Date.now = now; }
 });
+
+test("un rechazo de Bybit (par sin spot) llega con 200 y retCode, sin guardarse", async () => {
+  const real = globalThis.fetch;
+  let calls = 0;
+  try {
+    globalThis.fetch = async () => { calls++; return new Response('{"retCode":10001,"retMsg":"Not supported symbols"}'); };
+    for (let i = 0; i < 2; i++) {
+      const r = await ask("/bybit/v5/market/tickers?category=spot&symbol=NOSPOT");
+      assert.equal(r.status, 200);
+      assert.equal(allow(r), ORIGIN);
+      assert.equal((await r.json()).retCode, 10001);
+    }
+    assert.equal(calls, 2);
+  } finally { globalThis.fetch = real; }
+});

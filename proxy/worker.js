@@ -220,13 +220,18 @@ export default {
           return reply(body, 200, { "X-Data-State": state });
         }
         // El listado de instrumentos casi no cambia y se pide en cada escaneo: se guarda 1 h para no agotar la cuota de Bybit.
-        const r = await cached(target, sub === "instruments-info" ? 3600 : ttl, async () => {
-          const x = await getText(target);
-          if (x.status !== 200) throw Object.assign(new Error("upstream " + x.status), { status: x.status });
-          if (JSON.parse(x.text).retCode !== 0) throw new Error("Bybit: " + JSON.parse(x.text).retMsg); // no cachear errores
-          return x.text;
-        });
-        return reply(r);
+        try {
+          return reply(await cached(target, sub === "instruments-info" ? 3600 : ttl, async () => {
+            const x = await getText(target);
+            if (x.status !== 200) throw new Error("upstream " + x.status);
+            if (JSON.parse(x.text).retCode !== 0) throw Object.assign(new Error("Bybit"), { body: x.text }); // no cachear errores
+            return x.text;
+          }));
+        } catch (e) {
+          // Un rechazo de Bybit (p. ej. el par no existe en spot) no es un fallo del proxy: se entrega tal cual y el motor lee retCode.
+          if (e.body) return reply(e.body);
+          throw e;
+        }
       }
       if (path === "/api/oi") {
         const symbol = safe(q.get("symbol")).toUpperCase(), price = +q.get("price");
