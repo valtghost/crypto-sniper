@@ -37,6 +37,27 @@ async function getJson(url, init) {
   return JSON.parse(r.text);
 }
 
+/* ---------- CoinGecko: dato secundario con cuota muy corta ---------- */
+const CG_TTL = 150; // s en caché como dato fresco
+const CG_STALE = 6 * 3600; // s que vale la última respuesta buena si CoinGecko falla
+
+// Nunca propaga el fallo (429, 5xx, red): última respuesta buena o, sin ella, un vacío con la forma que espera el motor.
+async function coingecko(target, sub) {
+  try {
+    const body = await cached(target, CG_TTL, async () => {
+      const x = await getText(target);
+      if (x.status !== 200) throw new Error("upstream " + x.status);
+      JSON.parse(x.text); // una página de error con 200 no se guarda
+      return x.text;
+    });
+    return { body, state: "ok" };
+  } catch {
+    const old = cache.get(target); // cached() solo guarda respuestas buenas y no las borra al caducar
+    if (old && Date.now() - old.t < CG_STALE * 1000) return { body: old.v, state: "stale" };
+    return { body: sub === "search" ? { coins: [] } : [], state: "degraded" };
+  }
+}
+
 /* ---------- open interest agregado ---------- */
 async function openInterest(env, symbol, price) {
   const m = symbol.match(/^(\d+)?(.+?)USDT$/) || [null, null, symbol];
@@ -194,11 +215,15 @@ export default {
         const sub = path.slice(isBybit ? "/bybit/v5/market/".length : "/coingecko/".length);
         if (!(isBybit ? BYBIT_PATHS : CG_PATHS).has(sub)) return reply({ error: "ruta no permitida" }, 404);
         const target = (isBybit ? `${bybitBase(env)}/v5/market/` : "https://api.coingecko.com/api/v3/") + sub + url.search;
+        if (!isBybit) {
+          const { body, state } = await coingecko(target, sub);
+          return reply(body, 200, { "X-Data-State": state });
+        }
         // El listado de instrumentos casi no cambia y se pide en cada escaneo: se guarda 1 h para no agotar la cuota de Bybit.
         const r = await cached(target, sub === "instruments-info" ? 3600 : ttl, async () => {
           const x = await getText(target);
           if (x.status !== 200) throw Object.assign(new Error("upstream " + x.status), { status: x.status });
-          if (isBybit && JSON.parse(x.text).retCode !== 0) throw new Error("Bybit: " + JSON.parse(x.text).retMsg); // no cachear errores
+          if (JSON.parse(x.text).retCode !== 0) throw new Error("Bybit: " + JSON.parse(x.text).retMsg); // no cachear errores
           return x.text;
         });
         return reply(r);

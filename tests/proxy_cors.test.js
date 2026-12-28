@@ -41,3 +41,21 @@ test("otro origen se rechaza; sin Origin responde; la variable manda", async () 
   assert.equal(allow(await ask("/api/health", { env: { ALLOWED_ORIGINS: ORIGIN + "/" } })), ORIGIN);
   assert.equal(allow(await ask("/api/health", { env: { ALLOWED_ORIGINS: "*" } })), "*");
 });
+
+test("CoinGecko con 429 o 5xx: última respuesta buena o vacío controlado, nunca 502", async () => {
+  const real = globalThis.fetch, now = Date.now;
+  const route = "/coingecko/coins/markets?vs_currency=usd&ids=bitcoin";
+  const get = async (r) => { const x = await ask(r); return [x.status, allow(x), x.headers.get("X-Data-State"), await x.text()]; };
+  try {
+    globalThis.fetch = async () => new Response("limit", { status: 429 });
+    assert.deepEqual(await get(route), [200, ORIGIN, "degraded", "[]"]);
+    assert.deepEqual(await get("/coingecko/search?query=btc"), [200, ORIGIN, "degraded", '{"coins":[]}']);
+    globalThis.fetch = async () => new Response('[{"id":"bitcoin"}]');
+    assert.deepEqual(await get(route), [200, ORIGIN, "ok", '[{"id":"bitcoin"}]']);
+    globalThis.fetch = async () => new Response("caído", { status: 503 });
+    Date.now = () => now() + 200_000; // caducada como fresca
+    assert.deepEqual(await get(route), [200, ORIGIN, "stale", '[{"id":"bitcoin"}]']);
+    Date.now = () => now() + 7 * 3600_000; // demasiado vieja
+    assert.equal((await get(route))[2], "degraded");
+  } finally { globalThis.fetch = real; Date.now = now; }
+});
