@@ -43,8 +43,10 @@ const CG_STALE = 6 * 3600; // s que vale la última respuesta buena si CoinGecko
 
 // Nunca propaga el fallo (429, 5xx, red): última respuesta buena o, sin ella, un vacío con la forma que espera el motor.
 async function coingecko(target, sub) {
+  // La búsqueda (símbolo -> id) casi no cambia: guardarla mucho ahorra la mitad de la cuota.
+  const [fresh, old_ok] = sub === "search" ? [CG_STALE, 7 * 86400] : [CG_TTL, CG_STALE];
   try {
-    const body = await cached(target, CG_TTL, async () => {
+    const body = await cached(target, fresh, async () => {
       const x = await getText(target);
       if (x.status !== 200) throw new Error("upstream " + x.status);
       JSON.parse(x.text); // una página de error con 200 no se guarda
@@ -53,7 +55,7 @@ async function coingecko(target, sub) {
     return { body, state: "ok" };
   } catch {
     const old = cache.get(target); // cached() solo guarda respuestas buenas y no las borra al caducar
-    if (old && Date.now() - old.t < CG_STALE * 1000) return { body: old.v, state: "stale" };
+    if (old && Date.now() - old.t < old_ok * 1000) return { body: old.v, state: "stale" };
     return { body: sub === "search" ? { coins: [] } : [], state: "degraded" };
   }
 }

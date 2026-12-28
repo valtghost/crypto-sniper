@@ -108,6 +108,71 @@ def reference(a, budget):
     return _figures(risk, entry, tp)
 
 
+def flow_risk(a, candles):
+    """RIESGO_FLUJO: indicios de sobreextensión, divergencia y absorción. Orientativo: no predice nada y no entra en puntaje ni filtros."""
+    c = candles[:-1]   # sin la vela abierta
+    atr, out, votes = a.get("atr_15m"), [], 0
+
+    def add(code, points, text, side=0):
+        nonlocal votes
+        out.append({"code": code, "points": points, "text": text})
+        votes += side * points   # >0: el riesgo es hacia abajo; <0: hacia arriba
+
+    if len(c) < 60 or not atr:
+        return {"level": "SIN DATOS", "score": 0, "side": None, "signals": [], "alert": False}
+    usual = sorted(x["vol"] for x in c[-99:-3])[48 if len(c) >= 99 else len(c[-99:-3]) // 2] or 0
+    peak = max(c[-3:], key=lambda x: x["vol"])
+    ratio = peak["vol"] / usual if usual else 0
+    if ratio >= 2:
+        add("VOLUMEN", 2 if ratio >= 3 else 1, f"Volumen {ratio:.1f}x lo habitual en las últimas 3 velas.", 1 if peak["close"] >= peak["open"] else -1)
+
+    closes = [x["close"] for x in c]
+    stretch = (closes[-1] - sb.ema(closes, 20)) / atr
+    if abs(stretch) >= 2:
+        add("SOBREEXTENSION", 2 if abs(stretch) >= 3 else 1,
+            f"Precio a {abs(stretch):.1f} ATR {'por encima' if stretch > 0 else 'por debajo'} de su media de 20 velas.", 1 if stretch > 0 else -1)
+
+    oi = a.get("open_interest_1h")
+    if isinstance(oi, list) and len(oi) >= 2 and oi[0]["oi"]:
+        change = (oi[-1]["oi"] - oi[0]["oi"]) / oi[0]["oi"] * 100
+        move = (closes[-1] - closes[-21]) / closes[-21] * 100   # las mismas ~5 h
+        if move >= 2 and change <= -3:
+            add("DIVERGENCIA", 2, f"El precio sube {move:.1f}% y el OI cae {abs(change):.1f}%: subida por cierres, no por compras nuevas.", 1)
+        elif move <= -2 and change >= 3:
+            add("DIVERGENCIA", 2, f"El precio cae {abs(move):.1f}% y el OI sube {change:.1f}%: compradores atrapados o cortos entrando.", 1)
+        elif change >= 3:
+            add("OI", 2 if change >= 8 else 1, f"OI +{change:.1f}% en ~5 h: mucha posición nueva apalancada.", 1 if move >= 0 else -1)
+
+    f = a.get("funding_current_pct") or 0
+    if abs(f) >= 0.03:
+        add("FUNDING", 2 if abs(f) >= 0.05 else 1, f"Funding {f}%: {'compradores' if f > 0 else 'vendedores'} saturados.", 1 if f > 0 else -1)
+
+    for side, label in ((1, "arriba"), (-1, "abajo")):
+        for x in c[-4:]:
+            rng = x["high"] - x["low"]
+            wick = x["high"] - max(x["open"], x["close"]) if side > 0 else min(x["open"], x["close"]) - x["low"]
+            if rng >= atr and usual and x["vol"] >= 1.5 * usual and wick / rng >= 0.5:
+                add("ABSORCION", 2, f"Mecha larga {label} con volumen: alguien grande absorbió las órdenes.", side)
+                break
+
+    score = sum(s["points"] for s in out)
+    level = "PELIGRO" if score >= 6 else "PRECAUCIÓN" if score >= 3 else "CALMA"
+    sharp = any(s["code"] == "DIVERGENCIA" or (s["code"] == "SOBREEXTENSION" and s["points"] == 2) for s in out)
+    return {"level": level, "score": score, "side": "abajo" if votes > 0 else "arriba" if votes < 0 else None,
+            "signals": out, "alert": level == "PELIGRO" or sharp}
+
+
+def instrument(symbol):
+    """Paso de cantidad y apalancamiento máximo del par en Bybit, para la calculadora. None si no se pudo leer."""
+    try:
+        i = sb._get("instruments-info", {"category": "linear", "symbol": symbol})["list"][0]
+        lot = i["lotSizeFilter"]
+        return {"qty_step": float(lot["qtyStep"]), "min_qty": float(lot["minOrderQty"]), "min_notional": float(lot.get("minNotionalValue") or 0),
+                "max_leverage": float(i["leverageFilter"]["maxLeverage"])}
+    except Exception:  # sin estos datos la calculadora lo avisa
+        return None
+
+
 def what_if(scan_id, budget, level=None):
     """Hipótesis sobre un escaneo ya hecho: otro presupuesto u otro retroceso del impulso. Solo cálculo: no toca el escaneo ni la bitácora."""
     budget, r = check_budget(budget), SCANS.get(scan_id)
@@ -148,6 +213,8 @@ def scan(budget, symbol=None, clock=None, full_size=False):
     if not (res["plan"].get("available") and (res["risk"] or {}).get("direction")):
         ref, k = reference(res["analysis"], budget), res.get("size_factor", 1)
         res["reference"] = {**ref, **{x: round(ref[x] * k, 2) for x in ("gain_usdt", "loss_usdt", "position_usdt", "margin_usdt") if x in ref}}
+    res["flow_risk"] = flow_risk(res["analysis"], res["candles"]["15"])
+    res["instrument"] = instrument(res["symbol"])
     res["scan_id"] = uuid.uuid4().hex
     SCANS[res["scan_id"]] = res
     while len(SCANS) > 20:

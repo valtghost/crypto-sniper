@@ -135,11 +135,12 @@ def calc_fibonacci(candles, window=40, direction=None):
     diff = hi - lo
     # Si el mínimo es posterior al máximo el impulso fue bajista (retroceso hacia arriba).
     bearish_leg = lo_c["ts"] > hi_c["ts"]
+    digits = 6 if hi >= 1 else 10   # 6 decimales borran el precio de las monedas baratas
     if bearish_leg:
-        levels = {k: round(lo + diff * r, 6) for k, r in
+        levels = {k: round(lo + diff * r, digits) for k, r in
                   (("0.5", 0.5), ("0.618", 0.618), ("0.786", 0.786))}
     else:
-        levels = {k: round(hi - diff * r, 6) for k, r in
+        levels = {k: round(hi - diff * r, digits) for k, r in
                   (("0.5", 0.5), ("0.618", 0.618), ("0.786", 0.786))}
     return {
         "swing_high": hi,
@@ -470,8 +471,12 @@ def get_market_data(symbol, price):
     mult, base = (int(m.group(1)) if m.group(1) else 1), (m.group(2) if m else symbol)
     ua = {"User-Agent": "crypto-sniper-research"}
     try:
-        coins = requests.get(f"{cfg.COINGECKO_BASE}/search", params={"query": base}, headers=ua, timeout=10).json().get("coins", [])
-        ids = [c["id"] for c in coins if str(c.get("symbol", "")).upper() == base.upper()][:6]
+        # Bybit añade a veces un número al final (SKYAI1): si así no existe, se prueba sin él. El precio confirma que es el mismo.
+        for name in dict.fromkeys([base, base.rstrip("0123456789") or base]):
+            coins = requests.get(f"{cfg.COINGECKO_BASE}/search", params={"query": name}, headers=ua, timeout=10).json().get("coins", [])
+            ids = [c["id"] for c in coins if str(c.get("symbol", "")).upper() == name.upper()][:6]
+            if ids:
+                break
         if not ids:
             return None
         rows = requests.get(f"{cfg.COINGECKO_BASE}/coins/markets", params={"vs_currency": "usd", "ids": ",".join(ids)},
@@ -506,6 +511,8 @@ def assess_leverage_pump(oi_total_usdt, futures_turnover, spot_turnover, market,
     fut_spot = round(futures_turnover / spot_v, 2) if spot_v and futures_turnover else None
     if oi_mcap is None and fut_spot is None:
         level, notes = "UNKNOWN", ["Sin market cap ni volumen spot verificables: no se puede descartar un pump apalancado."]
+        if oi_total_usdt and futures_turnover:
+            notes.append(f"Orientativo: OI {oi_total_usdt / 1e6:.1f} M USDT, {oi_total_usdt / futures_turnover:.2f}x el volumen 24h de futuros.")
     else:
         notes = []
         if oi_mcap is not None:

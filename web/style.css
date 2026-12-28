@@ -367,3 +367,17 @@ html[data-dragging],html[data-dragging] *{cursor:grabbing!important}
 .stamp.warn{color:var(--warn)}
 .session{font-size:.75rem;margin:-.375rem 0 .5rem}
 .min80.min90::after{left:90%}
+
+/* calculadora de tamaño y riesgo de flujo */
+.sizing[hidden],.flow[hidden]{display:none}
+.sizing .inputs{display:flex;flex-wrap:wrap;gap:.5rem;font-size:.75rem}.sizing input{width:6rem;display:block}
+.size-rows{display:grid;gap:.375rem;margin-top:.5rem}
+.size-rows>div{display:grid;grid-template-columns:1fr auto auto;align-items:center;gap:.5rem}
+.size-rows span{font-size:.75rem}.size-rows button{font-size:.75rem;padding:.25rem .5rem;min-height:1.75rem}
+.sizing p,.flow p,.flow ul{margin:.375rem 0 0;font-size:.75rem}
+.flow ul{padding-left:1rem}.flow>p>b{font-size:.9375rem}
+.flow.care{border-color:var(--warn)}.flow.care>p>b{color:var(--warn)}
+.flow.danger{border:2px solid var(--down)}.flow.danger>p>b{color:var(--down)}
+.flow.flash{animation:flash .5s ease-in-out 4 alternate}
+@keyframes flash{to{opacity:.45}}
+@media (prefers-reduced-motion:reduce){.flow.flash{animation:none}}

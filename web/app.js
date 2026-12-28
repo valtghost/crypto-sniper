@@ -108,7 +108,7 @@ function select(symbol) {
 }
 function clearReport(message) {
   state.scan = null; $("report").hidden = true; $("reportEmpty").hidden = false;
-  renderTicket(null); renderPatience(); checkNear();
+  renderTicket(null); renderFlow(null); renderSizing(null); renderPatience(); checkNear();
   $("headline").textContent = message; $("waiting").innerHTML = ""; $("next").textContent = "";
 }
 
@@ -230,6 +230,7 @@ function renderReport(r) {
 
   renderMonteCarlo(r);
   renderTicket(r);
+  renderFlow(r); renderSizing(r);
 }
 
 /* ---------- bitácora, respaldo y sincronización ---------- */
@@ -616,7 +617,7 @@ $("saveProxy").onclick = () => {
 async function start() {
   $("g7").title = "L-V 07:30–11:30 y 19:00–22:00 (Lima)";
   document.querySelectorAll(".seg").forEach(mountPill);
-  mountLayout(); mountDiscipline(); mountAlarm(); mountClock(); mountCopy(); mountEggs(); renderTicket(null);
+  mountLayout(); mountDiscipline(); mountAlarm(); mountClock(); mountCopy(); mountSizing(); mountEggs(); renderTicket(null);
   $("practice").onclick = openPractice;
   document.querySelectorAll(".logo, #g7").forEach(stage.watch);
   setMode(localStorage.getItem("sniper.mode") !== "tech");

@@ -70,8 +70,7 @@ function renderTicket(r) {
   const cell = (t, v, cls = "") => `<div><span class="dim">${t}</span><b class="${cls}">${v}</b></div>`;
   box.innerHTML = stamp + `<div class="cells">` +
     cell("Par · dirección", `${esc(r.symbol)} ${k.direction}`, k.direction) +
-    cell("Posición", `${num(k.position_size_usdt)} USDT`) + cell("Cantidad", `${num(k.position_size_usdt / p.entry)} ${esc(r.symbol.replace("USDT", ""))}`) +
-    cell("Margen", `${num(k.margin_used_usdt)} USDT`) + cell("Apalancamiento", esc(k.recommended_leverage)) + cell("Temporalidad", `15m · 4H`) +
+    cell("Temporalidad", `15m · 4H`) +
     `</div><p class="dim">Entrada limit, vigente ${k.expiry_candles_15m} velas de 15m. Cifras sin comisiones ni funding.</p>` +
     `<button id="register" class="primary" data-magnet data-sound="result"><span></span></button> ` +
     (r.scan_hash ? `<code>firma ${esc(r.scan_hash)} · ts ${r.scan_timestamp}</code>` : `<code>sin firma: el motor solo firma planes validados</code>`);

@@ -59,12 +59,44 @@ def install(proxy):
     sb.BASE_URL = f"{proxy}/bybit/v5/market"
     cfg.COINGECKO_BASE = f"{proxy}/coingecko"
 
+    # CoinGecko limita mucho las IP compartidas de Cloudflare: si el proxy vuelve vacío, se pregunta desde este navegador.
+    real_get = sys.modules["requests"].get
+
+    def get(url, params=None, **kw):
+        res = real_get(url, params)
+        if url.startswith(cfg.COINGECKO_BASE) and res.text in ("[]", '{"coins":[]}'):
+            try:
+                direct = real_get(url.replace(cfg.COINGECKO_BASE, "https://api.coingecko.com/api/v3"), params)
+                if direct.status_code == 200:
+                    return direct
+            except RequestException:
+                pass
+        return res
+
+    sys.modules["requests"].get = get
+
     def open_interest(symbol, price, bybit_oi_usd=None):
+        name = mi.alias_symbol(symbol, price)
         try:
-            return api("/api/oi", symbol=symbol, price=price)
+            res = api("/api/oi", symbol=name, price=price)
         except (RequestException, ValueError):  # sin agregado: solo Bybit y marcado como parcial
-            per = {"Bybit": bybit_oi_usd} if bybit_oi_usd else {}
-            return {"per_exchange_usd": per, "total_usd": bybit_oi_usd or None, "exchanges": list(per), "failed": ["Binance"]}
+            res = {"per_exchange_usd": {}, "failed": ["Binance"]}
+        per, failed = dict(res.get("per_exchange_usd") or {}), list(res.get("failed") or [])
+        if bybit_oi_usd:   # el de Bybit ya lo tenemos, y con su propio nombre
+            per["Bybit"] = round(bybit_oi_usd)
+            failed = [x for x in failed if x != "Bybit"]
+        if "Binance" in failed:   # Binance bloquea al proxy de Cloudflare, no a este navegador
+            try:
+                r = sys.modules["requests"].get("https://fapi.binance.com/fapi/v1/openInterest", {"symbol": name})
+                j = json.loads(r.text)
+                if "openInterest" in j:
+                    per["Binance"] = round(float(j["openInterest"]) * price)
+                    failed.remove("Binance")
+                elif j.get("code") == -1121:   # el par no existe en Binance: no falta nada
+                    failed.remove("Binance")
+            except (RequestException, ValueError):
+                pass
+        return {"per_exchange_usd": per, "total_usd": sum(per.values()) or None, "exchanges": sorted(per), "failed": failed}
 
     calendar = mi.fetch_macro_calendar
 

@@ -315,8 +315,20 @@ def _hyperliquid():
     return out
 
 
+def alias_symbol(symbol, price):
+    """Bybit llama SKYAI1USDT a lo que otros llaman SKYAIUSDT. Solo se cambia si Binance confirma ese nombre al mismo precio (±5 %)."""
+    m = re.match(r"^(.*[A-Z])\d+USDT$", symbol)
+    if not m or not price:
+        return symbol
+    alt = m.group(1) + "USDT"
+    j = _try(lambda: requests.get("https://fapi.binance.com/fapi/v1/premiumIndex", params={"symbol": alt}, headers=UA, timeout=10).json())
+    mark = _f(j.get("markPrice")) if isinstance(j, dict) else 0
+    return alt if mark and abs(mark / price - 1) <= 0.05 else symbol
+
+
 def aggregate_open_interest(symbol, price, bybit_oi_usd=None):
     """OI en USD sumando Bybit, Binance, OKX, Gate, Bitget y Hyperliquid. Devuelve por exchange y total; exchanges sin el par se omiten."""
+    symbol = alias_symbol(symbol, price)
     m = re.match(r"^(\d+)?(.+?)USDT$", symbol)
     mult, base = (int(m.group(1)) if m.group(1) else 1), (m.group(2) if m else symbol)
     per = {}

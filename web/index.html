@@ -152,7 +152,14 @@
 
       <aside class="side dock" aria-label="Ficha de tiro">
         <div id="hud" class="hud"></div>
+        <section id="flow" class="panel flow" hidden></section>
         <section id="ticket" class="panel ticket ref"></section>
+        <section id="sizing" class="panel sizing" hidden>
+          <h3>Tamaño para Bybit</h3>
+          <div class="inputs"><label>Riesgo máx. (USDT) <input id="riskMax" type="number" inputmode="decimal" min="0" step="any"></label>
+          <label>Apalancamiento máx. <input id="levMax" type="number" inputmode="numeric" min="1" max="100" step="1"></label></div>
+          <div id="sizeOut" role="status"></div>
+        </section>
       </aside>
     </div>
 
@@ -174,6 +181,7 @@
   <script src="layout.js"></script>
   <script src="hud.js"></script>
   <script src="alarm.js"></script>
+  <script src="riesgo.js"></script>
   <script src="discipline.js"></script>
   <script src="practice.js"></script>
   <script src="eggs.js"></script>
