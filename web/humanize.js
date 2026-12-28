@@ -7,7 +7,7 @@ const GATES = {
   G4: ["Margen disponible", "Que te quede presupuesto libre para abrir la posición."],
   G5: ["Riesgo de barrida", "Que no sea probable un movimiento brusco que salte los stops."],
   G6: ["Entrada alcanzable", "Que el precio de entrada no esté demasiado lejos del actual."],
-  G7: ["Horario de operación", "Lunes a viernes, 07:30–11:30 o 19:00–22:00 (hora de Lima)."],
+  G7: ["Horario de operación", "En ventana: lunes a viernes, 07:30–11:30 o 19:00–22:00 (Lima). Fuera, depende del modo del reloj."],
   G8: ["Sin subida inflada", "Que no haya demasiado dinero prestado (open interest) para el tamaño de la moneda."],
   G9: ["Sin malas noticias", "Sin hackeos, delistados ni demandas sobre este activo en las noticias."],
   G10: ["Sin desbloqueo grande", "Que no se vaya a liberar una cantidad grande de tokens pronto."],
@@ -30,6 +30,7 @@ function gateLevel(g, r) {
   const lp = r.analysis.leverage_pump, ul = r.intel.unlocks || {};
   if ((g.id === "G8" && lp.level === "MEDIUM") || (g.id === "G10" && (!ul.covered || (ul.events || []).length)) ||
       (g.id === "G9" && r.intel.news.warnings.length) || (g.id === "G5" && r.analysis.sweep_risk.risk_level === "MEDIUM")) return "AVISO";
+  if (g.id === "G7" && (r.clock_mode === "free" || (r.clock_mode === "weighted" && r.session_tag === "OFF_WINDOW"))) return "AVISO";
   return "OK";
 }
 
@@ -48,7 +49,11 @@ function waitFor(g, r) {
         side === "SHORTS_CROWDED" ? " (hay demasiados vendedores en corto)." : " (hay stops acumulados muy cerca del precio).");
     }
     case "G6": return p.available ? `Esperar que el precio se acerque a la zona: está a ${p.zone_distance_pct}% (máximo 4.5%).` : noPlan;
-    case "G7": return "Esperar la ventana de Lima: " + (r.session.next_window ? r.session.next_window.text : "lunes 07:30") + ".";
+    case "G7": {
+      const next = r.session.next_window ? r.session.next_window.text : "lunes 07:30";
+      return r.clock_mode === "weighted" ? `Fuera de ventana se exige puntaje ${r.min_score} o más, solape FVG/OTE y R:R 1:2.5; o esperar la ventana: ${next}.` :
+        "Esperar la ventana de Lima: " + next + ".";
+    }
     case "G8": return lp.level === "UNKNOWN" ? "No se pudo medir el apalancamiento: reintenta cuando las fuentes respondan." :
       "Esperar que baje el dinero prestado en esta moneda, o elegir otra del radar.";
     case "G9": return r.intel.news.adverse.length ? "Hay una noticia adversa: esperar a que salga de las últimas 24 h o elegir otra moneda." :
@@ -64,7 +69,7 @@ const WAIT_TAGS = { G7: "Reloj de Lima", G3: "Estructura", G6: "Estructura", G5:
 
 function summarize(r) {
   const failed = r.gates.filter((g) => g.status === "FAIL");
-  const points = Math.max(0, 80 - r.score);
+  const min = r.min_score || 80, points = Math.max(0, min - r.score);
   const items = [], order = Object.keys(WAIT_TAGS);
   const add = (tag, text) => { if (!items.some((x) => x.text === text)) items.push({ tag, text }); };
   if (failed.some((g) => g.id === "G7")) add(WAIT_TAGS.G7, waitFor(failed.find((g) => g.id === "G7"), r));
@@ -73,9 +78,10 @@ function summarize(r) {
     const text = waitFor(g, r);
     if (!text.startsWith("Se podrá evaluar")) add(WAIT_TAGS[g.id] || g.id, text);   // ya cubierto por "no hay plan"
   }
-  if (points) add("Puntaje", `Subir de ${r.score} a 80 o más.`);
+  if (points) add("Puntaje", `Subir de ${r.score} a ${min} o más.`);
   const total = items.length;
-  const headline = r.validated ? "Plan validado: cumple el puntaje y los 10 filtros (simulación)." :
+  const headline = r.validated ? (r.practice ? "Validado fuera de ventana: solo SIM/PRÁCTICA, a tamaño reducido." : "Plan validado: cumple el puntaje y los 10 filtros (simulación).") :
+    r.clock_mode === "free" ? "Modo Libre: solo referencia, nada se valida ni se registra." :
     `No operar aún — falta${total === 1 ? "" : "n"} ${total} condici${total === 1 ? "ón" : "ones"}.`;
   const gaps = r.score_rows.filter((x) => x.points < x.max).sort((x, y) => y.max - y.points - (x.max - x.points));
   let next;
@@ -84,7 +90,7 @@ function summarize(r) {
     let sum = 0;
     const need = [];
     for (const x of gaps) { need.push(`${x.criterion} (+${x.max - x.points})`); sum += x.max - x.points; if (sum >= points) break; }
-    next = `Para pasar de ${r.score} a 80 o más tendría que cumplirse: ${need.join(", ")}.`;
+    next = `Para pasar de ${r.score} a ${min} o más tendría que cumplirse: ${need.join(", ")}.`;
   } else next = "El puntaje ya alcanza. Falta resolver: " + failed.map((g) => (GATES[g.id] || [g.name])[0].toLowerCase()).join(", ") + ".";
   return { headline, items, next };
 }

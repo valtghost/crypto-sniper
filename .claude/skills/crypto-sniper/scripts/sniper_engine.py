@@ -152,7 +152,15 @@ def score_matrix(a, direction, calendar_evidence=None, calendar=None):
 
 
 # ------------------------------------------------------------------ evaluación completa
-def _assemble(a, budget, risk, sim, calendar_evidence=None, mock=False, session=None, intel=None):
+def scale_risk(risk, factor):
+    """Copia del riesgo con posición, margen y cifras en USDT reducidas. Niveles y R:R no cambian."""
+    keys = ("position_size_usdt", "margin_used_usdt", "potential_profit_usdt", "max_loss_usdt", "risk_pct_of_budget")
+    if not risk or factor == 1:
+        return risk
+    return {**risk, **{k: round(risk[k] * factor, 2) for k in keys if isinstance(risk.get(k), (int, float))}}
+
+
+def _assemble(a, budget, risk, sim, calendar_evidence=None, mock=False, session=None, intel=None, clock="strict", full_size=False):
     """Puntuación + gates + veredicto + firma sobre un análisis `a`, un riesgo y una simulación ya calculados."""
     sym, plan = a["analyzed_symbol"], a["plan"]
     direction = a["ote_fvg_detail"]["direction"]
@@ -162,6 +170,17 @@ def _assemble(a, budget, risk, sim, calendar_evidence=None, mock=False, session=
     rows, total = score_matrix(a, direction, calendar_evidence, intel["calendar"])
     conf = a["ote_fvg_detail"]
     gates = []
+    # El reloj: dentro de ventana es LIMA_OPEN; en modo weighted pesa (bonus dentro, más exigencia fuera).
+    if clock not in cfg.CLOCK_MODES:
+        clock = "strict"
+    in_window = session["allowed"]
+    off = clock == "weighted" and not in_window
+    min_score = cfg.OFF_WINDOW_MIN_SCORE if off else cfg.MIN_SCORE
+    size_factor = cfg.OFF_WINDOW_SIZE_FACTOR if off and not full_size else 1
+    if clock == "weighted" and in_window:
+        rows.append({"criterion": "Reloj de Lima (bonus de ventana)", "points": cfg.LIMA_BONUS, "max": cfg.LIMA_BONUS,
+                     "detail": f"{session['session_status']}: +{cfg.LIMA_BONUS} puntos, con tope de 100"})
+        total = min(100, total + cfg.LIMA_BONUS)
 
     def gate(gid, name, ok, detail):
         gates.append({"id": gid, "name": name, "status": "PASS" if ok else "FAIL", "detail": detail})
@@ -192,8 +211,18 @@ def _assemble(a, budget, risk, sim, calendar_evidence=None, mock=False, session=
          (f"zona a {plan.get('zone_distance_pct')}% / {plan.get('zone_distance_atr')}xATR; entrada a {(risk or {}).get('entry_distance_pct')}% / "
           f"{(risk or {}).get('entry_distance_atr')}xATR") if plan.get("available") else "sin plan")
 
-    gate("G7", "Sesión institucional (Killzone, hora de Lima)", session["allowed"],
-         f"{session['session_status']}: {session['label']} — {session['lima_time']}" + ("" if session["allowed"] else f". {session.get('next_text', '')}"))
+    when = f"{session['session_status']}: {session['label']} — {session['lima_time']}"
+    nxt = "" if in_window else f". {session.get('next_text', '')}"
+    if clock == "free":
+        g7, d7 = True, f"{when}. Modo Libre: el reloj no se evalúa y nada se valida."
+    elif off:
+        need = {f"puntaje >= {min_score} (hay {total})": total >= min_score, "solape FVG/OTE": bool(conf["confluence"]),
+                f"R:R >= {cfg.MIN_RR}": rr >= cfg.MIN_RR}
+        g7 = all(need.values())
+        d7 = f"{when}. Fuera de ventana exige " + ", ".join(f"{k}: {'sí' if v else 'NO'}" for k, v in need.items())
+    else:
+        g7, d7 = in_window, when + nxt
+    gate("G7", "Sesión institucional (Killzone, hora de Lima)", g7, d7)
 
     lp = a["leverage_pump"]
     gate("G8", "Sin pump apalancado (OI agregado / market cap)", lp["level"] in ("LOW", "MEDIUM"),
@@ -223,40 +252,50 @@ def _assemble(a, budget, risk, sim, calendar_evidence=None, mock=False, session=
              f"cubierto; próximo desbloqueo {nx['pct_circ'] * 100:.1f}% del circulante en {nx['hours']} h (aviso)" if nx else "cubierto; sin desbloqueos en 7 días")
 
     gates_ok = all(g["status"] == "PASS" for g in gates)
-    score_ok = total >= cfg.MIN_SCORE
-    validated = bool(plan.get("available")) and gates_ok and score_ok
+    score_ok = total >= min_score
+    validated = bool(plan.get("available")) and gates_ok and score_ok and clock != "free"
     missing = [f"{g['id']} {g['name']}: {g['detail']}" for g in gates if g["status"] == "FAIL"]
     if not score_ok:
-        missing.insert(0, f"Puntaje {total}/100 < {cfg.MIN_SCORE}")
+        missing.insert(0, f"Puntaje {total}/100 < {min_score}")
     if not plan.get("available"):
         missing.insert(0, f"Sin plan: {plan.get('reason')}")
 
+    if clock == "free":
+        missing.insert(0, "Modo Libre: solo referencia, ningún plan se valida ni se firma")
+
     if validated:
-        verdict = "PLAN VALIDADO"
-    elif not session["allowed"]:
+        verdict = "PLAN VALIDADO (FUERA DE VENTANA)" if off else "PLAN VALIDADO"
+    elif clock == "free":
+        verdict = "SOLO REFERENCIA (MODO LIBRE)"
+    elif off:
+        verdict = "PLAN CONDICIONAL (FUERA DE VENTANA - EXIGE MÁS)"
+    elif not in_window:
         verdict = "PLAN CONDICIONAL (FUERA DE HORARIO INSTITUCIONAL)"
     elif plan.get("available") and far:
         verdict = "PLAN CONDICIONAL (ESPERAR ACERCAMIENTO)"
     else:
         verdict = "PLAN CONDICIONAL (NO EJECUTAR AÚN - SOLO REFERENCIA)"
 
+    signed_session = cfg.OFF_WINDOW if off else session["session_status"]
     scan_ts = scan_hash = cmd = None
     if validated:
         scan_ts = int(time.time())
-        scan_hash = sb.sign_scan(sym, plan["entry"], risk["sl_used"], plan["tp"], total, scan_ts, session["session_status"])
+        scan_hash = sb.sign_scan(sym, plan["entry"], risk["sl_used"], plan["tp"], total, scan_ts, signed_session)
         cmd = (f"python .claude/skills/crypto-sniper/scripts/trade_journal.py add --symbol {sym} --budget {budget:g} "
                f"--entry {plan['entry']} --sl {risk['sl_used']} --tp {plan['tp']} --score {total} --atr {a['atr_15m']:.8g} "
-               f"--scan-hash {scan_hash} --scan-ts {scan_ts} --session {session['session_status']}")
+               f"--scan-hash {scan_hash} --scan-ts {scan_ts} --session {signed_session}")
     return {
         "symbol": sym, "budget_usdt": budget, "analysis": a, "direction": direction, "mock": mock,
-        "score_rows": rows, "score": total, "gates": gates, "plan": plan, "risk": risk, "simulation": sim,
+        "score_rows": rows, "score": total, "gates": gates, "plan": plan, "risk": scale_risk(risk, size_factor), "simulation": sim,
+        "clock_mode": clock, "session_tag": "LIMA_OPEN" if in_window else cfg.OFF_WINDOW, "min_score": min_score,
+        "size_factor": size_factor, "practice": off and not full_size,
         "verdict": verdict, "validated": validated, "missing": missing,
         "scan_hash": scan_hash, "scan_timestamp": scan_ts, "journal_command": cmd,
-        "session": session, "session_status": session["session_status"], "intel": intel,
+        "session": session, "session_status": signed_session, "intel": intel,
     }
 
 
-def evaluate(symbol=None, budget=None, calendar_evidence=None, runs=10000):
+def evaluate(symbol=None, budget=None, calendar_evidence=None, runs=10000, clock="strict", full_size=False):
     budget = budget or cfg.DEFAULT_BUDGET_USDT
     if budget <= 0:
         return {"error": "Falta el presupuesto (USDT)."}
@@ -275,7 +314,7 @@ def evaluate(symbol=None, budget=None, calendar_evidence=None, runs=10000):
         intel = mi.gather(sym, a["current_price"], a["leverage_pump"].get("market_name"), market_cap=a["leverage_pump"].get("market_cap_usd"))
     except Exception:
         intel = None
-    return _assemble(a, budget, risk, sim, calendar_evidence, intel=intel)
+    return _assemble(a, budget, risk, sim, calendar_evidence, intel=intel, clock=clock, full_size=full_size)
 
 
 def mock_valid(budget=200.0, cleanup=True):

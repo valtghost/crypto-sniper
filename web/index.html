@@ -30,7 +30,7 @@
   <main>
     <div id="offline" class="banner warn" hidden></div>
     <div id="alert" class="banner" hidden></div>
-    <div id="nearBanner" class="banner near" role="status" hidden><span></span><button type="button" data-magnet><span>Entendido</span></button></div>
+    <div id="nearBanner" class="banner near" role="alert" hidden><span></span><button type="button" id="sirenStop" data-sound="off" hidden><span>Silenciar</span></button><button type="button" data-magnet><span>Entendido</span></button></div>
 
     <!-- Tres zonas: radar · centro (pestañas) · ficha. En pantallas estrechas se apilan en ese orden y el HUD queda fijo abajo. -->
     <div class="terminal">
@@ -57,6 +57,12 @@
             <label>Presupuesto <input id="budget" type="number" min="1" step="10" value="200"> USDT</label>
             <button id="scan" class="primary" data-magnet><span>Escanear</span></button>
           </div>
+          <div class="rules">
+            <span class="dim">Reloj de Lima</span>
+            <div class="seg" id="clockMode" data-sound="nav" data-magnet="group" role="group" aria-label="Reglas del reloj de Lima"><button data-clock="strict" aria-pressed="false"><span data-mag>Estricto 07:30</span></button><button data-clock="weighted" class="on" aria-pressed="true"><span data-mag>Ventanas / Pesos</span></button><button data-clock="free" aria-pressed="false"><span data-mag>Libre (referencia)</span></button></div>
+            <label class="switch" id="fullSizeBox"><input type="checkbox" role="switch" id="fullSize"><i></i><span>Tamaño completo fuera de ventana</span></label>
+            <p id="clockNote" class="dim"></p>
+          </div>
           <p id="headline" class="headline">Pulsa escanear o elige una moneda del radar.</p>
           <ul id="waiting"></ul>
           <p id="next" class="dim"></p>
@@ -82,6 +88,14 @@
             <label class="switch"><input type="checkbox" role="switch" id="near"><i></i><span>Avisar en zona OTE/FVG</span></label>
             <label class="switch"><input type="checkbox" role="switch" id="nearPush"><i></i><span>Notificación</span></label>
             <span id="nearNow" class="dim" role="status"></span>
+            <div class="alarm">
+              <label>Alarma de precio <input id="alarmPrice" type="number" inputmode="decimal" step="any" min="0"></label>
+              <button type="button" id="alarmEntry" data-magnet><span>Usar entrada</span></button>
+              <button type="button" id="alarmArm" aria-pressed="false" data-magnet><span>Armar</span></button>
+              <label>Sirena <input type="range" id="sirenVolume" min="0" max="100" step="5"> <output id="sirenVolumeNow"></output></label>
+              <button type="button" id="sirenTest" data-sound="off" data-magnet><span>Probar</span></button>
+              <span id="alarmNow" class="dim" role="status"></span>
+            </div>
           </section>
         </div>
 
@@ -90,7 +104,7 @@
           <div id="report" class="bento" hidden>
             <section class="panel score">
               <h3>Puntaje</h3>
-              <div id="scoreNum">–</div><div class="dim">puntaje / 100 (mínimo 80)</div>
+              <div id="scoreNum">–</div><div class="dim">puntaje / 100 (mínimo <span id="minScore">80</span>)</div>
               <div id="scoreBar" class="bar min80" role="meter" aria-label="Puntaje" aria-valuemin="0" aria-valuemax="100"><i></i></div><div id="verdict"></div><table id="scoreRows"></table>
             </section>
             <section class="panel wide"><h3>Filtros G1–G10</h3><div id="gates"></div></section>
@@ -159,6 +173,7 @@
   <script src="sounds.js"></script>
   <script src="layout.js"></script>
   <script src="hud.js"></script>
+  <script src="alarm.js"></script>
   <script src="discipline.js"></script>
   <script src="practice.js"></script>
   <script src="eggs.js"></script>

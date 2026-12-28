@@ -14,7 +14,9 @@ const LAYERS = [["ema20", "EMA20", "--info"], ["ema50", "EMA50", "--aux"], ["fvg
   ["liq", "Liquidez", "--dim"], ["entry", "Entrada", "--text"], ["sl", "SL", "--down"], ["tp", "TP", "--up"]];
 const state = { scan: null, status: null, tf: "15", symbol: "BTCUSDT", candles: [], view: { count: window.innerWidth < 640 ? 60 : 110, offset: 0 },
   mouse: null, on: Object.fromEntries(LAYERS.map((l) => [l[0], true])), blockUntil: 0, blockReason: "", scanning: false, wanted: undefined,
-  registered: new Set(), radar: null };
+  registered: new Set(), radar: null,
+  clock: ["strict", "weighted", "free"].includes(localStorage.getItem("sniper.clock")) ? localStorage.getItem("sniper.clock") : "weighted",
+  full: localStorage.getItem("sniper.fullSize") === "1" };
 let source = null, fadeTf = false;
 
 const budget = () => Math.max(1, Number($("budget").value) || 200);
@@ -35,8 +37,8 @@ function tick() {
   const put = (el, text) => { if (el.textContent !== text) el.textContent = text; };   // solo lo que cambia
   put($("clock"), lima().toISOString().slice(11, 19));
   const open = sessionLocal();
-  put($("g7"), open ? "G7 VENTANA ACTIVA" : "G7 EN ESPERA");
-  const g7 = "pill " + (open ? "ok" : "wait");
+  put($("g7"), state.clock === "free" ? "MODO LIBRE" : open ? "G7 VENTANA ACTIVA" : state.clock === "strict" ? "G7 EN ESPERA" : "FUERA DE VENTANA");
+  const g7 = "pill " + (open && state.clock !== "free" ? "ok" : "wait");
   if ($("g7").className !== g7) $("g7").className = g7;
   renderPatience();
   const left = Math.ceil((state.blockUntil - Date.now()) / 1000);
@@ -63,7 +65,10 @@ async function refreshStatus() {
   state.blockUntil = protections.blocks.length ? Date.now() + Math.max(...protections.blocks.map((b) => b.seconds)) * 1000 : 0;
   state.blockReason = protections.blocks.map((b) => b.reason).join(" ");
   $("counter").textContent = `${protections.signals_24h}/${protections.max_signals} señales en 24 h`;
-  $("stats").textContent = stats.closed ? `${stats.closed} cerradas · winrate ${stats.winrate_pct}% · P&L simulado ${stats.total_pnl_usdt} USDT` : "Sin operaciones cerradas todavía.";
+  // Cada sesión por separado: mezclarlas taparía cuál de las dos funciona.
+  const by = Object.entries(state.status.session_stats || {}).filter(([, s]) => s.closed);
+  $("stats").innerHTML = by.length ? by.map(([tag, s]) => `<div><b>${esc(tag)}</b> ${s.closed} cerradas · winrate ${s.winrate_pct}% · esperanza ${s.expectancy_r} R · P&amp;L simulado ${s.pnl_usdt} USDT</div>`).join("") :
+    stats.closed ? "Operaciones cerradas sin sesión registrada." : "Sin operaciones cerradas todavía.";
   renderJournal(trades);
   tick();
 }
@@ -97,7 +102,7 @@ function select(symbol) {
   if (document.body.dataset.tab === "journal") setTab("aim");
   renderRadar(); loadCandles();
   const saved = store.get("sniper.cache", {})[symbol];
-  if (saved && Date.now() - saved.ts < 180000 && saved.result.budget_usdt === budget()) return show(saved.result);
+  if (saved && Date.now() - saved.ts < 180000 && saved.result.budget_usdt === budget() && sameRules(saved.result)) return show(saved.result);
   clearReport(`Analizando ${symbol}…`);
   scan(symbol);
 }
@@ -112,7 +117,7 @@ let shown = null;   // último análisis pintado: el mismo no vuelve a entrar
 function show(r) {
   state.scan = r; state.symbol = r.symbol; state.candles = r.candles[state.tf];
   $("symbol").textContent = r.symbol;
-  setState(r.validated ? "locked" : "reference", r.validated ? "VALIDADO — LISTO PARA DISPARAR" : "SOLO REFERENCIA");
+  setState(r.validated ? "locked" : "reference", r.validated ? (r.practice ? "VALIDADO — SIM/PRÁCTICA" : "VALIDADO — LISTO PARA DISPARAR") : "SOLO REFERENCIA");
   const isNew = shown !== r;
   shown = r;
   renderReport(r); renderRadar(); draw(); renderPatience(); checkNear();
@@ -130,15 +135,16 @@ async function scan(symbol = null) {
   setState("scanning", "HOLD / ESCANEANDO…"); eggScan(true);
   if (!state.scan) $("headline").textContent = "Analizando… puede tardar hasta un minuto.";
   try {
-    const r = await source.scan(budget(), symbol);
+    const full = state.full, r = await source.scan(budget(), symbol, state.clock, full);
     if (r.blocked) { setState("blocked", "BLOQUEADO"); clearReport(r.message); }
     else {
-      r.live = true; r.at = Date.now();
+      r.live = true; r.at = Date.now(); r.full = full;
       logScan(r);
       const cache = store.get("sniper.cache", {});
       cache[r.symbol] = { ts: Date.now(), result: r };
       store.set("sniper.cache", Object.fromEntries(Object.entries(cache).sort((a, b) => b[1].ts - a[1].ts).slice(0, 5)));
-      if (state.wanted === undefined) { offline(""); show(r); }
+      if (!sameRules(r)) { if (state.wanted === undefined) state.wanted = symbol; }   // cambiaron las reglas a mitad
+      else if (state.wanted === undefined) { offline(""); show(r); }
     }
   } catch (e) {
     setState("blocked", "ERROR DE ESCANEO");
@@ -158,6 +164,31 @@ function showCached(symbol) {
   else clearReport("Sin conexión y sin análisis guardado.");
 }
 
+/* ---------- reglas del reloj ---------- */
+const sameRules = (r) => r.clock_mode === state.clock && !!r.full === state.full;
+const CLOCK_NOTES = {
+  strict: "Fuera de la ventana de Lima (L-V 07:30–11:30 y 19:00–22:00) nada se valida.",
+  weighted: "En ventana suma 5 puntos. Fuera se exige 90, solape FVG/OTE y R:R 1:2.5, a medio tamaño (SIM/PRÁCTICA).",
+  free: "Solo referencia: analiza a cualquier hora, pero nada se valida ni se registra.",
+};
+function mountClock() {
+  const paintClock = () => {
+    pickSeg($("clockMode"), $("clockMode").querySelector(`[data-clock="${state.clock}"]`));
+    $("clockNote").textContent = CLOCK_NOTES[state.clock];
+    $("fullSizeBox").hidden = state.clock !== "weighted";
+    $("fullSize").checked = state.full;
+  };
+  const changed = () => {
+    localStorage.setItem("sniper.clock", state.clock); localStorage.setItem("sniper.fullSize", state.full ? "1" : "0");
+    paintClock(); tick(); checkNear();
+    if (!state.scan) return;
+    setState("idle", "HOLD — EN ESPERA"); clearReport("Cambiaste las reglas del reloj: vuelve a escanear.");
+  };
+  for (const b of $("clockMode").querySelectorAll("[data-clock]")) b.onclick = () => { if (state.clock !== b.dataset.clock) { state.clock = b.dataset.clock; changed(); } };
+  $("fullSize").onchange = () => { state.full = $("fullSize").checked; changed(); };
+  paintClock();
+}
+
 /* ---------- informe ---------- */
 function renderReport(r) {
   const a = r.analysis, i = r.intel, lp = a.leverage_pump, sum = summarize(r);
@@ -168,8 +199,11 @@ function renderReport(r) {
     (rest > 0 ? `<li><button data-go="analysis" data-sound="nav">y ${rest} más en el análisis</button></li>` : "");
   $("next").textContent = "Siguiente hito: " + sum.next;
   $("scoreNum").textContent = r.score;
-  $("scoreNum").className = r.score >= 80 ? "up" : "down";
-  $("scoreBar").classList.toggle("pass", r.score >= 80);
+  const min = r.min_score || 80;
+  $("minScore").textContent = min;
+  $("scoreNum").className = r.score >= min ? "up" : "down";
+  $("scoreBar").classList.toggle("pass", r.score >= min);
+  $("scoreBar").classList.toggle("min90", min === 90);
   $("scoreBar").setAttribute("aria-valuenow", r.score);
   fillBar($("scoreBar"), r.score / 100);
   $("verdict").textContent = r.verdict;
@@ -203,7 +237,7 @@ function renderJournal(trades) {
   const hold = (act, t, label, done) => `<button class="hold" data-act="${act}" data-id="${esc(t.id)}" data-magnet title="Mantén pulsado para ${label.toLowerCase()}" aria-label="${label} #${esc(t.id)} ${esc(t.symbol)} (mantener pulsado)">${holdHtml(label, done)}</button>`;
   const btn = (act, id, label) => `<button data-act="${act}" data-id="${esc(id)}" data-magnet ${act === "fill" ? 'data-sound="result"' : ""}><span>${label}</span></button>`;
   renderList($("journal"), !trades.length ? [{ key: "vacia", html: "<p class='dim'>Bitácora vacía. Nada se registra solo.</p>" }] :
-    trades.map((t) => ({ key: t.symbol + t.date, html: `<div class="row">${t.deletable ? `<span class="grip" title="Arrastra a la papelera" aria-hidden="true">⠿</span>` : ""}<b>#${esc(t.id)} ${esc(t.symbol)}</b><span class="${esc(t.direction)}">${esc(t.direction)}</span>
+    trades.map((t) => ({ key: t.symbol + t.date, html: `<div class="row">${t.deletable ? `<span class="grip" title="Arrastra a la papelera" aria-hidden="true">⠿</span>` : ""}<b>#${esc(t.id)} ${esc(t.symbol)}</b><span class="${esc(t.direction)}">${esc(t.direction)}</span><span class="dim">${esc(t.tag || "")}</span>
       <span>entrada ${num(t.entry)}</span><span>SL ${num(t.sl)}</span><span>TP ${num(t.tp)}</span><span>${esc(t.status)} ${esc(t.result)} ${t.pnl_usdt ? esc(t.pnl_usdt) + " USDT" : ""}</span>
       <span>${t.status === "PENDING" ? btn("fill", t.id, "Ejecutada") + " " + hold("cancel", t, "Cancelar", "Cancelada") : t.status === "OPEN" ? btn("close", t.id, "Cerrar") : t.deletable ? hold("delete", t, "Eliminar", "Eliminado") : ""}</span></div>` })));
 }
@@ -403,10 +437,14 @@ function drawScope(g, { pw, ph, step, count, vis, price, stamp, z, col, ...rest 
   // Mira: sigue al cursor; en reposo se fija sobre la entrada (objetivo) o la última vela.
   const m = state.mouse && state.mouse.x < pw && state.mouse.y < ph ? state.mouse : null;
   const cx = m ? m.x : rest.x, cy = m ? m.y : rest.y;
-  line(g, 0, cy, pw, cy, col + "55"); line(g, cx, 0, cx, ph, col + "55");
-  g.strokeStyle = col; g.lineWidth = 1.2;
-  for (const radius of [9, 26]) { g.beginPath(); g.arc(cx, cy, radius * z, 0, Math.PI * 2); g.stroke(); }
-  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) line(g, cx + dx * 20 * z, cy + dy * 20 * z, cx + dx * 40 * z, cy + dy * 40 * z, col);
+  // Cruz corta con centro limpio; el halo del color del fondo la separa de velas, EMA y zonas.
+  const arms = (color, width) => {
+    g.lineWidth = width;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) line(g, cx + dx * 4 * z, cy + dy * 4 * z, cx + dx * 11 * z, cy + dy * 11 * z, color);
+  };
+  const dot = (color, radius) => { g.fillStyle = color; g.beginPath(); g.arc(cx, cy, radius * z, 0, Math.PI * 2); g.fill(); };
+  arms(css("--bg"), 3); dot(css("--bg"), 2.6);
+  arms(col, 1.25); dot(col, 1.3);
   g.lineWidth = 1;
   if (m) {
     const i = Math.max(0, Math.min(count - 1, Math.floor(m.x / step))), c = vis[i];
@@ -578,7 +616,7 @@ $("saveProxy").onclick = () => {
 async function start() {
   $("g7").title = "L-V 07:30–11:30 y 19:00–22:00 (Lima)";
   document.querySelectorAll(".seg").forEach(mountPill);
-  mountLayout(); mountDiscipline(); mountEggs(); renderTicket(null);
+  mountLayout(); mountDiscipline(); mountAlarm(); mountClock(); mountCopy(); mountEggs(); renderTicket(null);
   $("practice").onclick = openPractice;
   document.querySelectorAll(".logo, #g7").forEach(stage.watch);
   setMode(localStorage.getItem("sniper.mode") !== "tech");

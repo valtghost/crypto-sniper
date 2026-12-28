@@ -49,6 +49,13 @@ KILLZONE_PRIMARY = ("07:30", "11:30")     # Londres / apertura Nueva York: máxi
 KILLZONE_SECONDARY = ("19:00", "22:00")   # apertura sesión asiática: liquidez moderada
 VALID_SESSIONS = ("OPTIMAL_SESSION", "SECONDARY_SESSION")  # únicas que permiten PLAN VALIDADO
 
+# --- Modos del reloj de Lima: "strict" (ventana obligatoria), "weighted" (la ventana pesa) y "free" (solo referencia) ---
+CLOCK_MODES = ("strict", "weighted", "free")
+OFF_WINDOW = "OFF_WINDOW"            # sesión firmada de un plan validado fuera de ventana (solo modo weighted)
+LIMA_BONUS = 5                       # puntos extra en ventana, modo weighted (tope 100)
+OFF_WINDOW_MIN_SCORE = 90            # fuera de ventana se exige más que MIN_SCORE, además de solape FVG/OTE y MIN_RR
+OFF_WINDOW_SIZE_FACTOR = 0.5         # tamaño sugerido fuera de ventana (SIM/PRÁCTICA)
+
 # --- Apalancamiento especulativo (pump apalancado) ---
 # OI AGREGADO = Bybit + Binance + OKX + Gate (endpoints públicos). Umbrales por defecto; si existe calibration.json
 # (generado con calibrate_oi.py a partir de datos reales: WARN = percentil 90, HIGH = percentil 97) lo sobrescribe.

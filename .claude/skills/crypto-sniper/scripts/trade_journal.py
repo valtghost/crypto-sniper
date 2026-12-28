@@ -174,13 +174,18 @@ def cooldown_status(budget=None):
 
 # ------------------------------------------------------------------ operaciones
 def add_signal(symbol, budget, entry, sl, tp, reasons="", atr=None, score=None, expiry_candles=None,
-               scan_hash=None, scan_ts=None, session_status=None):
+               scan_hash=None, scan_ts=None, session_status=None, size_factor=None):
     symbol = symbol.upper()
     budget, entry, sl, tp = float(budget), float(entry), float(sl), float(tp)
-    if score is None or float(score) < cfg.MIN_SCORE:
-        return {"error": f"Señal NO registrada: puntaje {score} < {cfg.MIN_SCORE}/100 (obligatorio pasar la matriz)."}
+    off = session_status == cfg.OFF_WINDOW   # solo lo firma el motor en modo weighted, con su propio mínimo
+    min_score = cfg.OFF_WINDOW_MIN_SCORE if off else cfg.MIN_SCORE
+    if size_factor is None:
+        size_factor = cfg.OFF_WINDOW_SIZE_FACTOR if off else 1
+    size_factor = min(1.0, max(0.0, float(size_factor)))   # solo puede reducir
+    if score is None or float(score) < min_score:
+        return {"error": f"Señal NO registrada: puntaje {score} < {min_score}/100 (obligatorio pasar la matriz)."}
     from scanner_bybit import verify_scan
-    if session_status not in cfg.VALID_SESSIONS:
+    if session_status not in cfg.VALID_SESSIONS and not off:
         return {"error": f"Señal NO registrada: sesión {session_status!r} no permitida (solo {', '.join(cfg.VALID_SESSIONS)})."}
     ok, msg = verify_scan(symbol, entry, sl, tp, score, scan_ts, scan_hash, session=session_status)
     if not ok:
@@ -208,6 +213,8 @@ def add_signal(symbol, budget, entry, sl, tp, reasons="", atr=None, score=None, 
         return {"error": f"SL demasiado pegado (< {cfg.ATR_SL_FLOOR}xATR). Usa sl={calc['sl_used']} y vuelve a validar R:R."}
     if not calc["sniper_approved"]:
         return {"error": f"Señal NO aprobada, no se registra: {calc['rejection_reason']}"}
+    for key in ("position_size_usdt", "margin_used_usdt", "max_loss_usdt"):
+        calc[key] = round(calc[key] * size_factor, 2)
     if calc["margin_used_usdt"] > free_margin(budget) + 1e-9:
         return {"error": f"Margen libre insuficiente: {free_margin(budget):.2f} USDT < {calc['margin_used_usdt']} USDT."}
 

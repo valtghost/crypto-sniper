@@ -8,7 +8,9 @@ Motor determinista de análisis de futuros cripto en Python. Escanea Bybit, elig
 
 - **Análisis técnico determinista:** tendencia 4H (EMA20/50 y estructura HH/HL), ATR de Wilder, FVG sin mitigar, Fibonacci OTE y zonas de liquidez (EQH/EQL).
 - **Simulación Monte Carlo:** 10.000 corridas con bootstrap por bloques para estimar la probabilidad de TP y la esperanza matemática antes de proponer un plan.
-- **Puntuación 0-100 y 10 filtros (G1-G10):** R:R, expectativa positiva, confluencia FVG∩OTE, margen libre, riesgo de barrido, distancia de entrada, horario institucional (hora de Lima), pump apalancado, noticias adversas y desbloqueos de tokens. Un puntaje alto es necesario, no suficiente: todos los filtros deben pasar.
+- **Puntuación 0-100 y 10 filtros (G1-G10):** R:R, expectativa positiva, confluencia FVG∩OTE, margen libre, riesgo de barrido, distancia de entrada, reloj de Lima (ver modos abajo), pump apalancado, noticias adversas y desbloqueos de tokens. Un puntaje alto es necesario, no suficiente: todos los filtros deben pasar.
+- **Reloj de Lima en la web:** `Ventanas / Pesos` (por defecto: en ventana +5 puntos; fuera exige 90, solape FVG/OTE y R:R 1:2.5, a medio tamaño como SIM/PRÁCTICA), `Estricto` (ventana obligatoria) y `Libre` (solo referencia). La bitácora mide `LIMA_OPEN` y `OFF_WINDOW` por separado. La línea de comandos y el skill siguen en estricto.
+- **Alarma y copiado:** sirena por zona OTE/FVG o por precio objetivo (con la página abierta) y botones para copiar Entrada, SL, TP y el pack para Bybit.
 - **Inteligencia de mercado automática (fuentes gratuitas):**
   - calendario macro desde Forex Factory;
   - noticias por RSS, Google News y anuncios de Bybit;

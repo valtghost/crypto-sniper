@@ -353,3 +353,17 @@ html[data-dragging],html[data-dragging] *{cursor:grabbing!important}
 #hist:focus-visible{outline-offset:0}
 .choices+.choices{margin-top:.375rem}
 @media (max-width:640px){.tabs button{padding:.3125rem .5rem;font-size:.8125rem}.coin .more{display:none}.coin{padding:.4375rem .5rem}}
+
+/* reglas del reloj, alarma y copiado */
+.rules{display:flex;flex-wrap:wrap;align-items:center;gap:.375rem .75rem;margin-top:.625rem;font-size:.8125rem}
+.rules p{flex-basis:100%;margin:0;font-size:.75rem}
+.rules .switch[hidden]{display:none}
+.alarm{flex-basis:100%;display:flex;flex-wrap:wrap;align-items:center;gap:.375rem .75rem}
+.alarm input[type=number]{width:7.5rem}
+.alarm input[type=range]{width:6rem;vertical-align:middle}
+.near button[hidden]{display:none}
+.copy{display:flex;flex-wrap:wrap;gap:.25rem;margin-top:.5rem}
+.copy button{flex:1 0 auto;font-size:.75rem;padding:.25rem .5rem;min-height:1.75rem}
+.stamp.warn{color:var(--warn)}
+.session{font-size:.75rem;margin:-.375rem 0 .5rem}
+.min80.min90::after{left:90%}

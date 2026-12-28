@@ -19,7 +19,7 @@ function localSource() {
     status: (budget) => fetchJson("api/status?budget=" + budget),
     radar: () => fetchJson("api/radar"),
     candles: (symbol, tf) => fetchJson(`api/candles?symbol=${symbol}&tf=${tf}`),
-    scan: (budget, symbol) => post("api/scan", { budget, symbol }),
+    scan: (budget, symbol, clock, full_size) => post("api/scan", { budget, symbol, clock, full_size }),
     whatIf: (scan_id, budget, level) => fetchJson("api/whatif?" + new URLSearchParams({ scan_id, budget, level })),
     register: (scan_id) => post("api/register", { scan_id }),
     trade: (action, id, exit) => post("api/trade", { action, id, exit }),
@@ -66,7 +66,7 @@ function proxySource(url) {
       if (d.retCode !== 0) throw new Error(d.retMsg);
       return d.result.list.reverse().map((r) => ({ ts: +r[0], open: +r[1], high: +r[2], low: +r[3], close: +r[4] }));
     },
-    scan: (budget, symbol) => call("scan", { budget, symbol }),
+    scan: (budget, symbol, clock, full_size) => call("scan", { budget, symbol, clock, full_size }),
     whatIf: (scan_id, budget, level) => call("whatif", { scan_id, budget, level }),
     register: (scan_id) => call("register", { scan_id }),
     trade: (action, id, exit) => call("trade", { action, id, exit }),

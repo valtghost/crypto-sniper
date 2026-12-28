@@ -36,7 +36,8 @@ function renderPatience() {
 
 /* ---------- historial de escaneos ---------- */
 function addHistory(list, r, now) {
-  const row = { ts: now, symbol: r.symbol, score: r.score, validated: !!r.validated, failed: r.gates.filter((g) => g.status === "FAIL").map((g) => g.id) };
+  const row = { ts: now, symbol: r.symbol, score: r.score, validated: !!r.validated, failed: r.gates.filter((g) => g.status === "FAIL").map((g) => g.id),
+    ...(r.session_tag && { tag: r.session_tag }) };
   return [row, ...(Array.isArray(list) ? list : [])].slice(0, HISTORY_MAX);
 }
 function logScan(r) { store.set(HISTORY_KEY, addHistory(store.get(HISTORY_KEY, []), r, Date.now())); renderHistory(); }
@@ -44,7 +45,7 @@ function renderHistory() {
   const list = store.get(HISTORY_KEY, []);
   $("historyClear").hidden = !list.length;
   renderList($("history"), !list.length ? [{ key: "vacio", html: "<p class='dim'>Todavía no hay escaneos guardados.</p>" }] : list.map((x) => ({ key: x.ts + x.symbol,
-    html: `<div class="row"><span class="dim">${new Date(x.ts - 5 * 3600e3).toISOString().slice(5, 16).replace("T", " ")}</span><b>${esc(x.symbol)}</b><span>${esc(x.score)}/100</span>
+    html: `<div class="row"><span class="dim">${new Date(x.ts - 5 * 3600e3).toISOString().slice(5, 16).replace("T", " ")}</span><b>${esc(x.symbol)}</b><span>${esc(x.score)}/100</span><span class="dim">${esc(x.tag || "")}</span>
       <span class="${x.validated ? "OK" : "AVISO"}">${x.validated ? "Plan validado" : "Esperar"}</span><span class="dim">${x.failed.length ? "faltó " + esc(x.failed.join(", ")) : ""}</span></div>` })));
 }
 
@@ -70,7 +71,7 @@ function checkNear() {
   const r = state.scan, say = (text) => { if ($("nearNow").textContent !== text) $("nearNow").textContent = text; };
   if (!nearPrefs.on) return say("");
   if (!r || r.stale) return say("Necesita un escaneo reciente.");
-  if (!windowAt(Date.now()).open) return say("Vigila solo en la ventana de Lima.");
+  if (state.clock === "strict" && !windowAt(Date.now()).open) return say("En modo estricto vigila solo en la ventana de Lima.");
   if (state.blockUntil) return say("En pausa por la protección activa.");
   if (Date.now() - (r.at || 0) > NEAR_MAX_AGE) return say("El escaneo tiene más de 2 h: vuelve a escanear.");
   if (!zonesOf(r).length) return say("Sin zona a favor de la tendencia.");
@@ -80,9 +81,7 @@ function checkNear() {
   nearLast = key;
   if (!z) return;
   const text = `${r.symbol} ${z.away ? `a ${z.away.toFixed(1)} ATR de la` : "dentro de la"} ${z.name} (${num(z.from)}–${num(z.to)}). No es una señal: revisa los filtros.`;
-  $("nearBanner").firstElementChild.textContent = text; $("nearBanner").hidden = false;
-  sound("alert", Infinity);
-  if (nearPrefs.push && self.Notification?.permission === "granted") try { new Notification("La Mira", { body: text, tag: "sniper-near" }); } catch { /* Android solo las admite desde un service worker */ }
+  ringAlarm(text);
 }
 
 /* ---------- ¿qué pasaría si…? ---------- */
@@ -122,7 +121,7 @@ function cardText(r, day) {
   const failed = r.gates.filter((g) => g.status === "FAIL").map((g) => WAIT_TAGS[g.id] || g.name), wait = [...new Set(failed)];
   if (r.validated) return { title: "DISCIPLINA", main: `${r.symbol} · ${r.score}/100`, lines: ["Los 10 filtros en verde (simulación).", "Revisado con calma, sin prisa por entrar."], day };
   return { title: "TIRO ABORTADO", main: `${r.symbol} · ${r.score}/100`, day,
-    lines: [...wait.slice(0, 4).map((x) => "Pendiente: " + x), ...(wait.length > 4 ? [`y ${wait.length - 4} más`] : []), ...(wait.length ? [] : ["Pendiente: puntaje mínimo de 80"])] };
+    lines: [...wait.slice(0, 4).map((x) => "Pendiente: " + x), ...(wait.length > 4 ? [`y ${wait.length - 4} más`] : []), ...(wait.length ? [] : [`Pendiente: puntaje mínimo de ${r.min_score || 80}`])] };
 }
 function drawCard(cv, t) {
   const g = cv.getContext("2d"), W = cv.width = 1200, H = cv.height = 630, font = (px, bold) => (g.font = `${bold ? "700 " : ""}${px}px ui-monospace,Consolas,monospace`);
@@ -161,15 +160,15 @@ function openCard() {
 function mountDiscipline() {
   const saved = store.get(NEAR_KEY);
   nearPrefs = { on: saved?.on === true, push: saved?.push === true && self.Notification?.permission === "granted" };
-  const save = () => { store.set(NEAR_KEY, nearPrefs); $("near").checked = nearPrefs.on; $("nearPush").checked = nearPrefs.push; $("nearPush").disabled = !nearPrefs.on; checkNear(); };
-  $("near").onchange = () => { nearPrefs.on = $("near").checked; nearLast = ""; if (!nearPrefs.on) $("nearBanner").hidden = true; save(); };
+  const save = () => { store.set(NEAR_KEY, nearPrefs); $("near").checked = nearPrefs.on; $("nearPush").checked = nearPrefs.push; $("nearPush").disabled = !nearPrefs.on && !priceAlarm; checkNear(); };
+  $("near").onchange = () => { nearPrefs.on = $("near").checked; nearLast = ""; if (nearPrefs.on) unlockSiren(); else { $("nearBanner").hidden = true; stopSiren(); } save(); };
   $("nearPush").onchange = async () => {   // el permiso solo se pide aquí, tras el clic
     nearPrefs.push = $("nearPush").checked && !!self.Notification && await Notification.requestPermission() === "granted";
     const refused = $("nearPush").checked && !nearPrefs.push;
     save();
     if (refused) $("nearNow").textContent = "El navegador no permite notificaciones aquí.";
   };
-  $("nearBanner").lastElementChild.onclick = () => { $("nearBanner").hidden = true; };
+  $("nearBanner").lastElementChild.onclick = () => { stopSiren(); $("nearBanner").hidden = true; };
   $("share").onclick = openCard;
   $("wiBudget").oninput = () => askWhatIf();
   $("wiLevel").oninput = () => { wiLevel = $("wiLevel").value; $("wiLevelNow").textContent = Number(wiLevel).toFixed(2); askWhatIf(); };

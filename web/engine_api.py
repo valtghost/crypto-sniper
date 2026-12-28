@@ -44,10 +44,29 @@ def protections(budget):
     return {"blocks": blocks, "signals_24h": len(dates), "max_signals": cfg.MAX_SIGNALS_PER_24H}
 
 
+def session_tag(r):
+    """LIMA_OPEN u OFF_WINDOW según la sesión con la que se registró; vacío si no consta."""
+    s = r.get("session")
+    return "" if not s else "LIMA_OPEN" if s in cfg.VALID_SESSIONS else cfg.OFF_WINDOW
+
+
+def session_stats(rows):
+    """Winrate y esperanza por sesión: nunca se mezclan."""
+    out = {}
+    for tag in ("LIMA_OPEN", cfg.OFF_WINDOW):
+        done = [r for r in rows if r["status"] == "CLOSED" and r["result"] in tj.REAL_RESULTS and session_tag(r) == tag]
+        n = len(done)
+        out[tag] = {"closed": n, "winrate_pct": round(100 * sum(r["result"] == "WIN" for r in done) / n, 1) if n else None,
+                    "expectancy_r": round(sum(tj._f(r["r_multiple"]) for r in done) / n, 2) if n else None,
+                    "pnl_usdt": round(sum(tj._f(r["pnl_usdt"]) for r in done), 2)}
+    return out
+
+
 def status(budget):
     budget = check_budget(budget)
     return {"session": se.classify_session(), "protections": protections(budget),
-            "trades": [{**r, "deletable": deletable(r)} for r in tj.list_trades()[::-1][:30]], "stats": tj.stats(),
+            "trades": [{**r, "deletable": deletable(r), "tag": session_tag(r)} for r in tj.list_trades()[::-1][:30]], "stats": tj.stats(),
+            "session_stats": session_stats(tj.list_trades()),
             "rules": {"min_score": cfg.MIN_SCORE, "min_rr": cfg.MIN_RR, "default_budget": cfg.DEFAULT_BUDGET_USDT,
                       "hash_max_age_min": cfg.SCAN_HASH_MAX_AGE_MIN}}
 
@@ -119,14 +138,16 @@ def what_if(scan_id, budget, level=None):
             "budget_usdt": budget, "meets_min_rr": risk["rr_value"] >= cfg.MIN_RR}
 
 
-def scan(budget, symbol=None):
+def scan(budget, symbol=None, clock=None, full_size=False):
     budget = check_budget(budget)
-    res = se.evaluate(check_symbol(symbol) if symbol else None, budget)
+    clock = clock if clock in cfg.CLOCK_MODES else "strict"   # sin indicarlo, la regla más dura
+    res = se.evaluate(check_symbol(symbol) if symbol else None, budget, clock=clock, full_size=full_size is True)
     if res.get("blocked") or res.get("error"):
         return {"blocked": True, "message": res.get("message") or res.get("error"), "symbol": res.get("symbol") or symbol}
     res["candles"] = {tf: sb.get_klines(res["symbol"], tf, 200) for tf in ("15", "240")}
     if not (res["plan"].get("available") and (res["risk"] or {}).get("direction")):
-        res["reference"] = reference(res["analysis"], budget)
+        ref, k = reference(res["analysis"], budget), res.get("size_factor", 1)
+        res["reference"] = {**ref, **{x: round(ref[x] * k, 2) for x in ("gain_usdt", "loss_usdt", "position_usdt", "margin_usdt") if x in ref}}
     res["scan_id"] = uuid.uuid4().hex
     SCANS[res["scan_id"]] = res
     while len(SCANS) > 20:
@@ -143,7 +164,8 @@ def register(scan_id):
         return {"error": "Solo se puede registrar un PLAN VALIDADO."}
     return tj.add_signal(r["symbol"], r["budget_usdt"], r["plan"]["entry"], r["risk"]["sl_used"], r["plan"]["tp"],
                          reasons="web", atr=r["analysis"]["atr_15m"], score=r["score"], scan_hash=r["scan_hash"],
-                         scan_ts=r["scan_timestamp"], session_status=r["session_status"])
+                         scan_ts=r["scan_timestamp"], session_status=r["session_status"],
+                         size_factor=r.get("size_factor", 1))
 
 
 def deletable(r):

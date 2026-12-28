@@ -21,7 +21,7 @@ import engine_api as api  # noqa: E402
 import scanner_bybit as sb  # noqa: E402
 
 FILES = ("index.html", "style.css", "app.js", "source.js", "humanize.js", "look.js", "motion.js", "dialogs.js", "cursor.js", "sounds.js", "settings.js",
-         "layout.js", "hud.js", "practice.js", "discipline.js", "eggs.js", "scenarios.json", "config.js", "engine-worker.js")
+         "layout.js", "hud.js", "alarm.js", "practice.js", "discipline.js", "eggs.js", "scenarios.json", "config.js", "engine-worker.js")
 TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json"}
 CSP = ("default-src 'self'; script-src 'self' https://cdn.jsdelivr.net https://unpkg.com 'wasm-unsafe-eval'; worker-src 'self'; "
        "style-src 'self' 'unsafe-inline'; connect-src 'self' https: http://127.0.0.1:* http://localhost:*")
@@ -84,7 +84,7 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 2_000_000)) or b"{}")
         except ValueError:
             return self._send(400, {"error": "JSON no válido"})
-        routes = {"/api/scan": lambda: api.scan(body.get("budget"), body.get("symbol")),
+        routes = {"/api/scan": lambda: api.scan(body.get("budget"), body.get("symbol"), body.get("clock"), body.get("full_size")),
                   "/api/register": lambda: api.register(body.get("scan_id")),
                   "/api/trade": lambda: api.trade(body.get("action"), body.get("id"), body.get("exit")),
                   "/api/restore": lambda: api.restore_trade(body.get("row")),
