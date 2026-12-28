@@ -30,9 +30,11 @@ function copyText(x, symbol, d, what, practice) {
 }
 function mountCopy() {
   $("hud").addEventListener("click", async (e) => {
-    const b = e.target.closest("[data-copy]"), r = state.scan;
+    const b = e.target.closest("[data-copy],[data-size]"), r = state.scan;
     if (!b || !r) return;
-    const text = copyText(levelsOf(r), r.symbol, decimalsOf(r.candles?.["15"] || state.candles), b.dataset.copy, r.practice);
+    const s = b.dataset.size && positionFor(r).s;
+    if (b.dataset.size && (!s || s.error)) return;
+    const text = s ? sizeValues(s)[b.dataset.size] : copyText(levelsOf(r), r.symbol, decimalsOf(r.candles?.["15"] || state.candles), b.dataset.copy, r.practice);
     const label = b.firstElementChild, was = b.dataset.label;
     try { await navigator.clipboard.writeText(text); label.textContent = "Copiado"; sound("confirm", 8000); }
     catch { return modal({ title: "Copiar", html: `<label>Copia este texto<textarea readonly rows="5">${esc(text)}</textarea></label>`, ok: "Listo", cancel: "",
@@ -43,13 +45,25 @@ function mountCopy() {
 }
 
 function renderHud(r) {
-  const x = levelsOf(r), atr = r?.analysis.atr_15m, cell = (t, v, sub, cls = "") => `<div><span class="dim">${t}</span><b class="${cls}">${v}</b><small>${sub}</small></div>`;
-  const html = `<p><b>${x.label}</b> <span class="dim">${esc(["", r && x.entry ? `para ${num(r.budget_usdt)} USDT` : "", x.note].filter((t, i) => !i || t).join(" · "))}</span></p>` +
-    (x.entry == null ? "" : `<div class="hud-cells">` + cell("Entrada", num(x.entry), `<span class="${esc(x.direction)}">${esc(x.direction)}</span>`) +
-      cell("Stop Loss", num(x.sl), `<span class="down">−${num(x.loss)} USDT</span>`, "down") + cell("Take Profit", num(x.tp), `<span class="up">+${num(x.gain)} USDT</span>`, "up") +
-      cell("R:R", `1:${num(x.rr)}`, atr ? `SL a ${(Math.abs(x.entry - x.sl) / atr).toFixed(1)}× ATR` : "") + "</div>" +
-      `<div class="copy">` + [["entry", "Entrada"], ["sl", "SL"], ["tp", "TP"], ["pack", "Pack Bybit"]].map(([k, t]) =>
-        `<button type="button" data-copy="${k}" data-label="${t}" data-sound="result" aria-label="Copiar ${t}"><span>${t}</span></button>`).join("") + "</div>");
+  const { x, s, budget: money } = positionFor(r), atr = r?.analysis.atr_15m, ok = s && !s.error;
+  const cell = (t, v, sub, cls = "") => `<div><span class="dim">${t}</span><b class="${cls}">${v}</b><small>${sub}</small></div>`;
+  const button = (attr, label, text) => `<button type="button" ${attr} data-label="${text}" data-sound="result" aria-label="Copiar ${label}"><span>${text}</span></button>`;
+  let html = `<p><b>${x.label}</b> <span class="dim">${esc(["", r && x.entry ? `para ${num(money)} USDT` : "", x.note].filter((t, i) => !i || t).join(" · "))}</span></p>`;
+  if (x.entry != null) {
+    html += `<div class="hud-cells">` + cell("Entrada", num(x.entry), `<span class="${esc(x.direction)}">${esc(x.direction)}</span>`) +
+      cell("Stop Loss", num(x.sl), `<span class="down">${ok ? "−" + round2(s.loss) + " USDT" : "—"}</span>`, "down") +
+      cell("Take Profit", num(x.tp), `<span class="up">${ok ? "+" + round2(s.gain) + " USDT" : "—"}</span>`, "up") +
+      cell("R:R neto", ok ? `1:${s.rr.toFixed(2)}` : "—", `bruto 1:${num(x.rr)}` + (atr ? ` · SL ${(Math.abs(x.entry - x.sl) / atr).toFixed(1)}× ATR` : "")) + "</div>";
+    if (ok) {
+      const v = sizeValues(s), base = esc(r.symbol.replace("USDT", ""));
+      const exec = (key, label, shown) => `<div><span class="dim">${label}</span><b>${shown}</b>${button(`data-size="${key}"`, label, "Copiar")}</div>`;
+      html += `<div class="hud-exec">` + exec("margin", "Margen (USDT)", num(v.margin)) + exec("leverage", "Apalancamiento", v.leverage + "x") +
+        exec("qty", "Cantidad", `${num(v.qty)} ${base}`) + "</div>" +
+        `<p class="fee">Comisión Bybit: <b>${round2(s.feeWin)}</b> USDT en TP · <b>${round2(s.feeLoss)}</b> USDT en SL</p>` +
+        sizeWarnings(r, s, money).map((t) => `<p class="dim">${esc(t)}</p>`).join("");
+    } else html += `<p class="dim">${esc(s.error)}</p>`;
+    html += `<div class="copy">` + [["entry", "Entrada"], ["sl", "SL"], ["tp", "TP"], ["pack", "Pack Bybit"]].map(([k, t]) => button(`data-copy="${k}"`, t, t)).join("") + "</div>";
+  }
   if (renderHud.html !== html) $("hud").innerHTML = renderHud.html = html;
   $("hud").className = "hud " + x.kind;
 }
@@ -71,7 +85,7 @@ function renderTicket(r) {
   box.innerHTML = stamp + `<div class="cells">` +
     cell("Par · dirección", `${esc(r.symbol)} ${k.direction}`, k.direction) +
     cell("Temporalidad", `15m · 4H`) +
-    `</div><p class="dim">Entrada limit, vigente ${k.expiry_candles_15m} velas de 15m. Cifras sin comisiones ni funding.</p>` +
+    `</div><p class="dim">Entrada limit, vigente ${k.expiry_candles_15m} velas de 15m. Margen, cantidad y comisiones: en el panel anclado.</p>` +
     `<button id="register" class="primary" data-magnet data-sound="result"><span></span></button> ` +
     (r.scan_hash ? `<code>firma ${esc(r.scan_hash)} · ts ${r.scan_timestamp}</code>` : `<code>sin firma: el motor solo firma planes validados</code>`);
   stage.watch(box.querySelector(".stamp i"));

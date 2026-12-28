@@ -154,12 +154,14 @@
         <div id="hud" class="hud"></div>
         <section id="flow" class="panel flow" hidden></section>
         <section id="ticket" class="panel ticket ref"></section>
-        <section id="sizing" class="panel sizing" hidden>
-          <h3>Tamaño para Bybit</h3>
+        <details id="sizing" class="panel sizing" hidden>
+          <summary>Tamaño para Bybit: ajustes y detalle</summary>
           <div class="inputs"><label>Riesgo máx. (USDT) <input id="riskMax" type="number" inputmode="decimal" min="0" step="any"></label>
-          <label>Apalancamiento máx. <input id="levMax" type="number" inputmode="numeric" min="1" max="100" step="1"></label></div>
+          <label>Apalancamiento máx. <input id="levMax" type="number" inputmode="numeric" min="1" max="100" step="1"></label>
+          <label>Comisión maker (%) <input id="feeMaker" type="number" inputmode="decimal" min="0" step="any"></label>
+          <label>Comisión taker (%) <input id="feeTaker" type="number" inputmode="decimal" min="0" step="any"></label></div>
           <div id="sizeOut" role="status"></div>
-        </section>
+        </details>
       </aside>
     </div>
 

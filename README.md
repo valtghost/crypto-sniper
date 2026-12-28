@@ -11,7 +11,7 @@ Motor determinista de análisis de futuros cripto en Python. Escanea Bybit, elig
 - **Puntuación 0-100 y 10 filtros (G1-G10):** R:R, expectativa positiva, confluencia FVG∩OTE, margen libre, riesgo de barrido, distancia de entrada, reloj de Lima (ver modos abajo), pump apalancado, noticias adversas y desbloqueos de tokens. Un puntaje alto es necesario, no suficiente: todos los filtros deben pasar.
 - **Reloj de Lima en la web:** `Ventanas / Pesos` (por defecto: en ventana +5 puntos; fuera exige 90, solape FVG/OTE y R:R 1:2.5, a medio tamaño como SIM/PRÁCTICA), `Estricto` (ventana obligatoria) y `Libre` (solo referencia). La bitácora mide `LIMA_OPEN` y `OFF_WINDOW` por separado. La línea de comandos y el skill siguen en estricto.
 - **Alarma y copiado:** sirena por zona OTE/FVG o por precio objetivo (con la página abierta) y botones para copiar Entrada, SL, TP y el pack para Bybit.
-- **Tamaño para Bybit y RIESGO_FLUJO:** margen, apalancamiento (con tope configurable) y cantidad a partir del riesgo en USDT, y un indicador heurístico de sobreextensión, divergencia precio/OI, funding, volumen y mechas. Es un indicio, no una predicción, y no cambia el puntaje.
+- **Tamaño para Bybit y RIESGO_FLUJO:** margen, apalancamiento (con tope configurable) y cantidad a partir del riesgo en USDT, con las comisiones maker/taker incluidas, y un indicador heurístico de sobreextensión, divergencia precio/OI, funding, volumen y mechas. Es un indicio, no una predicción, y no cambia el puntaje.
 - **Inteligencia de mercado automática (fuentes gratuitas):**
   - calendario macro desde Forex Factory;
   - noticias por RSS, Google News y anuncios de Bybit;

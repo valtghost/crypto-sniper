@@ -18,3 +18,11 @@ test("el tope de apalancamiento reduce la cantidad; el mínimo de Bybit se avisa
   assert.ok(sizeFor({ entry: 100, sl: 80, risk: 1, budget: 200, levCap: 10, instrument: { qty_step: 1, min_qty: 1 } }).error);
   assert.equal(sizeFor({ entry: 100, sl: 80, risk: 10, budget: 200, levCap: 50 }).cap, 3);   // la liquidación manda
 });
+
+test("las comisiones entran en el riesgo y se restan de la ganancia", () => {
+  const s = sizeFor({ entry: 100, sl: 99, tp: 103, risk: 5, budget: 200, levCap: 10, instrument: { qty_step: 0.001 }, maker: 0.0002, taker: 0.00055 });
+  assert.ok(s.loss <= 5 && s.loss > 4.99);
+  assert.ok(Math.abs(s.feeLoss - s.qty * (100 * 0.0002 + 99 * 0.00055)) < 1e-9);
+  assert.ok(Math.abs(s.gain - (s.qty * 3 - s.feeWin)) < 1e-9);
+  assert.ok(s.rr < 3);
+});
