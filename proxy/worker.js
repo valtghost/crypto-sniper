@@ -1,5 +1,5 @@
 // Proxy ligero de Crypto Sniper (Cloudflare Workers). Solo GET a endpoints PÚBLICOS: sin claves, sin órdenes, sin datos de usuario.
-// Variables: ALLOWED_ORIGINS ("*" o lista separada por comas), CACHE_TTL_SECONDS (15-60), RATE_LIMIT_PER_MIN, BYBIT_BASE.
+// Variables (todas opcionales): ALLOWED_ORIGINS ("*" o lista separada por comas; sin ella, DEFAULT_ORIGINS), CACHE_TTL_SECONDS (15-60), RATE_LIMIT_PER_MIN, BYBIT_BASE.
 
 const UA = { "User-Agent": "crypto-sniper-research" };
 const BYBIT_PATHS = new Set(["tickers", "kline", "open-interest", "funding/history", "instruments-info"]);
@@ -150,8 +150,12 @@ async function unlocks(base, name) {
 }
 
 /* ---------- enrutado ---------- */
+// Si no hay variable en Cloudflare, solo entra el frontend publicado.
+const DEFAULT_ORIGINS = "https://valtghost.github.io";
+
 function corsHeaders(req, env) {
-  const allowed = (env.ALLOWED_ORIGINS || "").split(",").map((s) => s.trim()).filter(Boolean);
+  // Un origen no lleva barra final ni ruta: se quita la barra por si la variable se escribió con ella.
+  const allowed = (env.ALLOWED_ORIGINS || DEFAULT_ORIGINS).split(",").map((s) => s.trim().replace(/\/+$/, "")).filter(Boolean);
   const origin = req.headers.get("Origin");
   const h = { "Vary": "Origin", "X-Content-Type-Options": "nosniff" };
   if (!origin) return { headers: h, ok: true };
@@ -175,14 +179,15 @@ export default {
       new Response(typeof body === "string" ? body : JSON.stringify(body),
         { status, headers: { "Content-Type": "application/json; charset=utf-8", ...cors.headers, ...extra } });
     if (!cors.ok) return reply({ error: "origen no permitido" }, 403);
-    if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: { ...cors.headers, "Access-Control-Allow-Methods": "GET" } });
-    if (req.method !== "GET") return reply({ error: "solo GET" }, 405);
-    if (limited(req, env)) return reply({ error: "demasiadas peticiones" }, 429, { "Retry-After": "60" });
-
-    const url = new URL(req.url), path = url.pathname, q = url.searchParams;
-    const ttl = clamp(env.CACHE_TTL_SECONDS, 15, 60, 30);
-    const safe = (v, max = 40) => String(v || "").replace(/[^\p{L}\p{N} .\-]/gu, "").slice(0, max);
+    if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: { ...cors.headers,
+      "Access-Control-Allow-Methods": "GET, OPTIONS", "Access-Control-Allow-Headers": "Content-Type", "Access-Control-Max-Age": "86400" } });
     try {
+      if (req.method !== "GET") return reply({ error: "solo GET" }, 405);
+      if (limited(req, env)) return reply({ error: "demasiadas peticiones" }, 429, { "Retry-After": "60" });
+
+      const url = new URL(req.url), path = url.pathname, q = url.searchParams;
+      const ttl = clamp(env.CACHE_TTL_SECONDS, 15, 60, 30);
+      const safe = (v, max = 40) => String(v || "").replace(/[^\p{L}\p{N} .\-]/gu, "").slice(0, max);
       if (path === "/api/health") return reply({ ok: true, service: "crypto-sniper-proxy" });
       if (path.startsWith("/bybit/v5/market/") || path.startsWith("/coingecko/")) {
         const isBybit = path.startsWith("/bybit/");
